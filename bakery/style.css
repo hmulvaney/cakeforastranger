@@ -116,8 +116,16 @@ dialog:has(.confetti){overflow-x:hidden}
 
 @media(min-width:736px) and (max-width:850px){nav button{font-size:13px}.tiles{gap:4px}.tiles button{min-height:46px}.tiles canvas{width:39px!important}.hint{font-size:12px}}
 .place,.field{text-align:left;font-size:15px;display:block;margin:10px auto}
-.field textarea,.place select{width:100%;font:600 16px/1.3 "OpenAI Sans",Arial,sans-serif;color:var(--ink);border:2px solid var(--stroke);background:white;border-radius:8px;padding:8px;text-align:left;margin-top:4px}
-.place select{appearance:none;padding-right:30px;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='8'%3E%3Cpath d='M1 1l6 5 6-5' stroke='%23973560' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 10px center}
+.field textarea,.place input{width:100%;font:600 16px/1.3 "OpenAI Sans",Arial,sans-serif;color:var(--ink);border:2px solid var(--stroke);background:white;border-radius:8px;padding:8px;text-align:left;margin-top:4px}
+.place{position:relative}
+.place label{margin:0}
+.place input{padding-right:42px;appearance:none}
+#body .place-toggle{position:absolute;right:2px;top:26px;width:38px;min-height:34px;margin:0;padding:0;box-shadow:none;background:none;border:0}
+.place-toggle:after{content:'';width:8px;height:8px;border:solid var(--deep);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.places{position:absolute;z-index:3;inset:auto 0;max-height:132px;overflow:auto;overscroll-behavior:contain;background:white;border:2px solid var(--stroke);border-radius:9px;box-shadow:0 4px 0 #64355025}
+.places div{cursor:pointer;padding:10px}
+.places div:hover,.places [aria-selected=true]{background:var(--tab)}
+.place small{color:#91294c}
 .card.mini{max-width:185px;margin-bottom:4px}
 .letter{background:#fffdee;padding:13px 12px;border:2px dashed #ecabc3;border-radius:10px;white-space:pre-wrap}
 #body .order small{font-size:13px}#mail{white-space:nowrap}

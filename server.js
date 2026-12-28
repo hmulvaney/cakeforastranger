@@ -1,10 +1,5 @@
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store',...headers}})
 const problem=(error,status=400)=>json({error},status)
-function safe(s){
- if(typeof s!=='string'||/[\u0000-\u0009\u000b-\u001f\u202a-\u202e\u2066-\u2069]/.test(s))return false
- const normal=s.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'')
- return !/https?:|www\.|@|\w+\.[a-z]{2,}\b|\w+\s+dot\s+(com|org|net|io|me)\b|(?:\d[ .()+-]*){7}|\b(kys|nudes?|porn|kill yourself|fuck you|bitch|die idiot|sext|snapchat|telegram|whatsapp|dick pic|send pics|dm me)\b/i.test(normal)
-}
 const range=(n,max)=>Number.isInteger(n)&&n>=0&&n<max
 function valid(c){
  if(c&&c.icingPos!==undefined){
@@ -56,7 +51,8 @@ async function handle(req,env){
  if(raw.length>5000)return problem('Too large',413)
  let body;try{body=JSON.parse(raw)}catch{return problem('Invalid request')}
  const {action,win='',place='',note='',cake,id:ticket=''}=body||{}
- if(typeof ticket!=='string'||!validPlace(place)||typeof win!=='string'||typeof note!=='string')return problem('Check your details and try again.')
+ if(!validPlace(place))return problem('Enter a city or region, up to 40 characters.')
+ if(typeof ticket!=='string'||typeof win!=='string'||typeof note!=='string')return problem('Check your details and try again.')
  const bucket=Math.floor(now/minute)
  const {hits}=await db('INSERT INTO limits(actor,bucket) VALUES(?,?) ON CONFLICT(actor,bucket) DO UPDATE SET hits=hits+1 RETURNING hits',id,bucket).first()
  if(hits>36)return problem('Slow down a little. Try again in a minute.',429)

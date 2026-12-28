@@ -22,30 +22,94 @@ function modal(title,...children){
 const p=t=>node('p','',t),small=t=>node('small','',t)
 const action=(t,f)=>button(t,f,'primary')
 const names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null
-const placeText=v=>!v?'a stranger':v.startsWith('US-')?v.slice(3)+', U.S.':v==='US'?'United States':names?.of(v)||v
-let place=store.get('place','')
+const placeText=v=>!v?'a stranger':v.startsWith('~')?v.slice(1):v.startsWith('US-')?v.slice(3)+', U.S.':v==='US'?'United States':names?.of(v)||v
+const placeKey=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+let places,place=store.get('place','')
 if(!validPlace(place))place=''
-function locationPicker(){
- const wrap=node('label','place','Location (optional)'),select=node('select')
- function option(group,value,text){
- const o=node('option','',text);o.value=value;o.selected=value===place;group.append(o)
+function locationPicker(forCake=false){
+ places??=['US',...states.map(s=>'US-'+s),...countries.filter(v=>v!=='US').sort((a,b)=>placeText(a).localeCompare(placeText(b)))]
+  .map(code=>({code,label:placeText(code),key:placeKey(placeText(code))}))
+ const wrap=node('div','place'),label=node('label','','Location (optional)'),input=node('input')
+ const menu=node('div','places'),toggle=button('',()=>{input.focus();if(menu.hidden)show('');else hide()},'place-toggle')
+ const error=small('')
+ label.htmlFor=input.id='location'
+ input.type='search';input.autocomplete='off';input.placeholder='Type or choose a location'
+ input.value=forCake&&locationDraft!=null?locationDraft:place?placeText(place):''
+ input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list')
+ menu.id='locations';menu.setAttribute('role','listbox');menu.hidden=error.hidden=true
+ input.setAttribute('aria-controls',menu.id);input.setAttribute('aria-expanded','false')
+ toggle.setAttribute('aria-label','Browse locations');toggle.tabIndex=-1
+ error.role='alert';error.textContent='Enter a city or region, up to 40 characters.'
+ let active=-1
+ function hide(){
+  menu.hidden=true;active=-1
+  input.setAttribute('aria-expanded','false');input.removeAttribute?.('aria-activedescendant')
  }
- option(select,'','Keep location private')
- const us=node('optgroup');us.label='United States'
- option(us,'US','United States')
- states.forEach(st=>option(us,'US-'+st,st+', U.S.'))
- const world=node('optgroup');world.label='Other countries and regions'
- countries.filter(k=>k!=='US').sort((a,b)=>placeText(a).localeCompare(placeText(b))).forEach(k=>option(world,k,placeText(k)))
- select.append(us,world)
- select.onchange=()=>{place=select.value;store.set('place',place)}
- wrap.append(select);return wrap
+ function edited(){
+  if(forCake){locationDraft=input.value;lastEdit=Date.now()}
+  error.hidden=true
+ }
+ function choose(code){
+  input.value=code?placeText(code):''
+  edited();hide()
+ }
+ function show(text){
+  hide()
+  const q=placeKey(text.trim())
+  const matches=q?places.filter(p=>p.key.includes(q)):places
+  if(q&&!matches.length)return
+  menu.replaceChildren()
+  function option(code,text){
+   const row=node('div','',text)
+   row.id='place-'+menu.children.length;row.setAttribute('role','option')
+   row.onclick=()=>choose(code)
+   menu.append(row)
+  }
+  if(!q)option('','Keep location private')
+  for(const p of matches)option(p.code,p.label)
+  menu.hidden=false;menu.scrollTop=0;input.setAttribute('aria-expanded','true')
+ }
+ input.onclick=()=>{if(menu.hidden)show(input.value)}
+ input.oninput=()=>{edited();show(input.value)}
+ input.onblur=hide
+ menu.onmousedown=toggle.onmousedown=e=>e.preventDefault()
+ input.onkeydown=e=>{
+  if(e.isComposing)return
+  if(e.key==='Escape'&&!menu.hidden){e.preventDefault();e.stopPropagation();hide();return}
+  if(e.key==='Enter'){
+   e.preventDefault()
+   if(active>=0)menu.children[active].click()
+   else hide()
+   return
+  }
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return
+  e.preventDefault()
+  if(menu.hidden)show('')
+  const rows=menu.children
+  if(active>=0)rows[active].setAttribute('aria-selected','false')
+  active=active<0?(e.key==='ArrowDown'?0:rows.length-1):(active+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length
+  rows[active].setAttribute('aria-selected','true');rows[active].scrollIntoView({block:'nearest'})
+  input.setAttribute('aria-activedescendant',rows[active].id)
+ }
+ wrap.commit=()=>{
+  const text=input.value.trim().replace(/\s+/g,' ').normalize('NFC')
+  const value=text?places.find(p=>p.key===placeKey(text))?.code||'~'+text:''
+  if(!validPlace(value)){hide();error.hidden=false;input.focus();return false}
+  place=value.startsWith('~')?'':value
+  wrap.value=value
+  // Keep the old region preference, but never remember a typed city for another stranger.
+  store.set('place',place)
+  return true
+ }
+ wrap.append(label,input,toggle,menu,error)
+ return wrap
 }
 function field(label,placeholder,n,value=''){
  const wrap=node('label','field',label),input=node('textarea')
  input.maxLength=n;input.rows=2;input.placeholder=placeholder;input.value=value
  wrap.append(input);return [wrap,input]
 }
-let mail=[],scrap=store.get('cakes',[]),hasGift=false,seen=store.get('seen',[]),offlineError='',noteDraft='',winDraft=''
+let mail=[],scrap=store.get('cakes',[]),hasGift=false,seen=store.get('seen',[]),offlineError='',noteDraft='',winDraft='',locationDraft
 let pendingRequest=false,waiting=false,renewAfter=0
 const surprise=()=>({gift:true,win:'A little cake, just because!'})
 const eventKey=m=>m.mine&&m.cake?'cake:'+m.id:m.thanked&&!m.mine?'slice:'+m.id:''
@@ -112,7 +176,7 @@ function saveDraft(){
 }
 function reset(win,recover=false){
  renewAfter=Date.now()+4*60000
- leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab=1;pick=0;noteDraft=winDraft='';lastEdit=Date.now()
+ leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab=1;pick=0;noteDraft=winDraft='';locationDraft=null;lastEdit=Date.now()
  const stored=recover?store.get('draft',null):null
  store.set('draft',null)
  if(stored){
@@ -154,7 +218,7 @@ async function start(){
  if(!state.waiting&&state.resume===false){reset(surprise(),true);return}
  await next('',true)
 }
-const hasDraft=()=>noteDraft.trim()||winDraft.trim()
+const hasDraft=()=>noteDraft.trim()||winDraft.trim()||locationDraft?.trim()
 function changeWin(){
  if(!dirty&&!hasDraft()&&!current.id){beep();next();return}
  const choices=[p(hasDraft()?'Your cake and draft will be cleared.':dirty?'Your current decorations will be cleared.':'Ready to bake for someone else?'),action('Another stranger',()=>next()),button('Keep decorating',close,'link')]
@@ -167,16 +231,17 @@ function changeWin(){
 $('next').onclick=changeWin
 function share(){
  const [wrap,input]=field('Your little win','i finally went to a movie alone!',70)
+ const location=locationPicker()
  const submit=action(offline?'Make a win code':'Share my win',()=>{
  const win=input.value.trim().replace(/\s+/g,' ')
- if(!win)return
- if(offline){ticket(win);return}
- request(submit,{action:'share',win,place},()=>{
+ if(!win||!location.commit())return
+ if(offline){ticket(win,null,'',location.value);return}
+ request(submit,{action:'share',win,place:location.value},()=>{
  modal('Win shared!',p('Your cake will appear in My cakes.'),action('Keep baking',close))
  })
  })
  submit.disabled=true;input.oninput=()=>{submit.disabled=!input.value.trim()}
- const parts=[wrap,locationPicker(),small(offline?'Send your code to another player with this game. Live matching needs the hosted bakery.':'A stranger will see your win and the location you choose.'),submit]
+ const parts=[wrap,location,small(offline?'Send your code to another player with this game. Live matching needs the hosted bakery.':'A stranger will see your win and the location you choose.'),submit]
  if(offline){
  parts.push(button('Open a code',openTicket,'link'),button('Bake for this win',()=>{if(input.value.trim())reset({win:input.value.trim(),custom:true});else input.focus()},'link'))
  }
@@ -197,7 +262,7 @@ function confetti(){
  else a.remove()
  }
 }
-function finished(result={}){
+function finished(result={},place=''){
  const design=d,win=current.win,card=keepsake(win,design,place),gift=current.gift,live=!!((current.id&&!current.expired)||gift),note=noteDraft.trim()
  if(!live)saveLocal(current,d,note,place)
  let message=gift?'Your cake is ready for the next stranger.':live?'Your cake is waiting in their collection.':'Your cake is saved on this device.'
@@ -226,11 +291,13 @@ $('send').onclick=()=>{
  note.oninput=()=>{noteDraft=note.value;lastEdit=Date.now()}
  const [ownWrap,own]=field('Your win (optional)','i ran my first mile!',70,winDraft)
  own.oninput=()=>{winDraft=own.value;lastEdit=Date.now()}
+ const location=locationPicker(true)
  const send=action(live?'Send cake':'Save cake',()=>{
- if(!live){finished();return}
- request(send,{action:'send',id:current.id||'',cake:d,place,note:noteDraft.trim(),win:winDraft.trim()},finished)
+ if(!location.commit())return
+ if(!live){finished({},location.value);return}
+ request(send,{action:'send',id:current.id||'',cake:d,place:location.value,note:noteDraft.trim(),win:winDraft.trim()},result=>finished(result,location.value))
  })
- const parts=[review,noteWrap,locationPicker()]
+ const parts=[review,noteWrap,location]
  if(live)parts.push(ownWrap)
  if(current.expired)parts.push(small('This win is no longer available. Save the cake and note on this device.'))
  else if(!live)parts.push(small(offline?'Offline edition. Save this cake and share its code.':'Save this cake on this device.'))
