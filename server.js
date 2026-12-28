@@ -7,6 +7,10 @@ function safe(s){
 }
 const range=(n,max)=>Number.isInteger(n)&&n>=0&&n<max
 function valid(c){
+ if(c&&c.icingPos!==undefined){
+  const p=c.icingPos
+  if(!Array.isArray(p)||p.length!==2||!range(p[0],191)||p[0]<50||!range(p[1],154)||p[1]<58)return false
+ }
  return c&&range(c.flavor,8)&&(c.shape===undefined||range(c.shape,4))&&range(c.color,12)&&typeof c.trim==='boolean'&&safe(c.msg)&&c.msg.split('\n').length<=2&&c.msg.split('\n').every(s=>s.length<=16)&&Array.isArray(c.items)&&c.items.length<=64&&c.items.every(t=>Array.isArray(t)&&(t.length===3||t.length===4&&range(t[3],5))&&range(t[0],12)&&range(t[1],191)&&t[1]>=50&&range(t[2],154)&&t[2]>=58)
 }
 const minute=60000
@@ -71,7 +75,7 @@ async function handle(req,env){
  if(action==='send'){
  if(!valid(cake)||!safe(note)||note.length>160)return problem('Check your icing and note. Be kind and leave out contact details and links.')
  const {flavor,trim,msg,color,items}=cake
- const design=JSON.stringify({flavor,trim,msg,color,items,...(cake.shape===undefined?{}:{shape:cake.shape})})
+ const design=JSON.stringify({flavor,trim,msg,color,items,...(cake.shape===undefined?{}:{shape:cake.shape}),...(cake.icingPos?{icingPos:cake.icingPos}:{})})
  if(ticket)statements.push(db(`UPDATE orders SET delivery=?,baker=?,cake=?,note=?,sender_place=?,sent_at=?,held_by=NULL,hold_until=NULL
  WHERE id=? AND owner<>? AND held_by=? AND hold_until>? AND baker IS NULL AND hidden=0`,delivery,id,design,note.trim(),place,now,ticket,id,id,now))
  else statements.push(db(`INSERT INTO orders(id,owner,win,created,baker,cake,kind,note,sender_place,sent_at,delivery)

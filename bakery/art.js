@@ -304,7 +304,7 @@ function drawTopping([i,x,y,size=2]){
 }
 const inkNames=['Cocoa','Raspberry','Vanilla cream','Grape','Teal','Cherry red','Lemon','Sky blue','Mint green','Peach','Lavender','Espresso']
 function render(c,d){
- const layer=canvas(240,200);paint(layer,d);use(c);g.drawImage(layer,0,0,c.width,c.height);label(c,d)
+ const layer=canvas(240,200);paint(layer,d);use(c);g.drawImage(layer,0,0,c.width,c.height);return label(c,d)
 }
 function pattern(f=0){
  const [page,plaid,accent]=themes[f]

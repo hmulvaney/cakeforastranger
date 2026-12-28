@@ -22,8 +22,9 @@ function showWin(){
  $('send').lastChild.textContent=current.expired?'Save cake':current.id||current.gift?'Send cake':'Finish cake'
  $('send').disabled=$('next').disabled=!!current.loading
 }
+let icingFrame
 function paintAll(){
- applyTheme(d.flavor);render($('cake'),d);$('clear').disabled=!d.items.length&&!d.msg&&!d.trim;$('undo').disabled=!stack.length;$('redo').disabled=!ahead.length
+ applyTheme(d.flavor);icingFrame=render($('cake'),d);updateIcingTools();$('clear').disabled=!d.items.length&&!d.msg&&!d.trim;$('undo').disabled=!stack.length;$('redo').disabled=!ahead.length
 }
 let lastTyping=0
 function change(p,typing=false){
@@ -33,7 +34,9 @@ function change(p,typing=false){
   stack.push(d);if(stack.length>80)stack.shift()
  }
  lastTyping=typing?now:0
- ahead=[];d={...d,...p};dirty=true;lastEdit=now;saveDraft();paintAll()
+ ahead=[];d={...d,...p}
+ if(!d.msg.trim()||!d.icingPos)delete d.icingPos
+ dirty=true;lastEdit=now;saveDraft();paintAll()
 }
 function historyStep(a,b){
  if(a.length){lastTyping=0;leaveEdit();b.push(d);d=a.pop();dirty=true;lastEdit=Date.now();saveDraft();beep(330);paintAll();tray()}
@@ -104,6 +107,12 @@ function tray(){
   area.append(tiles)
  }else{
   const l=node('label','','Write in icing'),input=node('textarea')
+  const tools=node('div','icing-tools')
+  const reset=button('Center',()=>{change({icingPos:null});beep()},'center-icing')
+  reset.id='center-icing'
+  l.id='icing-hint'
+  tools.append(l,reset)
+  input.setAttribute('aria-label','Write in icing')
   l.htmlFor=input.id='words';input.rows=2;input.placeholder='you did it!';input.value=d.msg
   input.onblur=()=>{lastTyping=0}
   input.oninput=e=>{
@@ -133,7 +142,8 @@ function tray(){
   const selected=node('div','',inkNames[d.color]+' icing')
   selected.id='icing-color'
   selected.setAttribute('aria-live','polite')
-  area.append(l,input,colors,selected)
+  area.append(tools,input,colors,selected)
+  updateIcingTools()
  }
 }
 title($('logo'));volume();document.querySelectorAll('[data-pic]').forEach(el=>pic(el,el.dataset.pic))
@@ -153,9 +163,9 @@ function inside([x,y]){
 }
 function hover(p){
  pos=p
- const hit=hitTopping(p)
- cake.style.cursor=hit>=0?'grab':selected>=0?'move':'crosshair'
- cursor.hidden=selected>=0||tab!==1||hit>=0||!inside(p)
+ const hit=hitTopping(p),onText=hitIcing(p)
+ cake.style.cursor=hit>=0||onText?'grab':selected>=0?'move':'crosshair'
+ cursor.hidden=selected>=0||tab!==1||hit>=0||onText||!inside(p)
  if(!cursor.hidden){
   if(cursor.dataset.pick!==String(pick)){previewTopping([pick,...p]);cursor.dataset.pick=String(pick)}
   centerAt(cursor,...p)

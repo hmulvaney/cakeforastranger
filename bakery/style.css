@@ -279,3 +279,13 @@ textarea,input,.field textarea,.place select{border-color:var(--stroke)}
  .cake-review{gap:10px;font-size:15px}
  #body .review-links button.link{font-size:13px}
 }
+
+.icing-tools{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:6px;min-height:30px}
+#tray .icing-tools label{margin:0;font-size:14px}
+.icing-tools .center-icing{min-height:30px;font-size:14px;padding:1px 10px}
+@media(max-width:735px){
+ .icing-tools{margin-bottom:3px}
+ #tray .icing-tools label{font-size:13px}
+ .icing-tools .center-icing{font-size:13px}
+ #tray:has(#words){padding-block:5px 7px}
+}

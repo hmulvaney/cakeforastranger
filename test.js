@@ -31,12 +31,15 @@ test('three strangers, two consecutive rounds, two locations and private notes',
  const {id}=prompt
  assert.deepEqual(await match('b'),prompt)
  assert.equal(await match('c'),null)
- const send={action:'send',id,cake:{...cake,color:11,shape:2},note:'Great job. Proud of you!',place:'JP',win:'i washed the pan'}
+ const send={action:'send',id,cake:{...cake,color:11,shape:2,icingPos:[115,103]},note:'Great job. Proud of you!',place:'JP',win:'i washed the pan'}
  assert.ok((await call('a',send)).error)
  assert.ok((await call('b',{...send,cake:{...cake,flavor:200}})).error)
  assert.ok((await call('b',{...send,cake:{...cake,color:12}})).error)
  assert.ok((await call('b',{...send,cake:{...cake,shape:4}})).error)
  for(const bad of [-1,5,1.4,null])assert.ok((await call('b',{...send,cake:{...cake,items:[[2,120,80,bad]]}})).error)
+ for(const icingPos of [null,[100],[100,1],[90,72.5],[200,94],['88',95],[100,99,99]]){
+  assert.ok((await call('b',{...send,cake:{...cake,icingPos}})).error)
+ }
  assert.ok((await call('c',send)).error)
  assert.ok((await call('b',{...send,note:'http://example.com'})).error)
  assert.deepEqual(await call('b',send),{ok:true,shared:true})
@@ -216,6 +219,31 @@ test('all game controls initialize and work offline',async()=>{
   chosen.add(d.color)
  }
  assert.equal(chosen.size,12)
+ // Grab off-center and move both rows without disturbing toppings.
+ change({shape:0,items:[],msg:'you'+String.fromCharCode(10)+'did it'})
+ const moves=stack.length
+ cake.onpointerdown(ev(122,79));cake.onpointermove(ev(109,92));cake.onpointermove(ev(96,101))
+ assert.equal(stack.length,moves)
+ cake.onpointerup(ev(96,101));cake.onclick(ev(96,101))
+ assert.deepEqual(d.icingPos,[94,108]);assert.equal(stack.length,moves+1)
+ assert.deepEqual(decodeTicket(encodeTicket('great',d)).design,d)
+ $('undo').onclick();assert.equal(d.icingPos,undefined)
+ $('redo').onclick();assert.deepEqual(d.icingPos,[94,108])
+ cake.onpointerdown(ev(94,101));cake.onpointermove(ev(129,112));cake.onpointercancel(ev(129,112))
+ assert.deepEqual(d.icingPos,[94,108])
+ key('ArrowLeft');assert.deepEqual(d.icingPos,[93,108])
+ cake.onpointerdown(ev(141,96));cake.onclick(ev(141,96));assert.deepEqual(d.icingPos,[141,96])
+ $('tray').children[0].children[1].onclick();assert.equal(d.icingPos,undefined)
+ for(let shape=0;shape<4;shape++){
+  change({shape})
+  for(const p of [[0,0],[240,0],[120,200],[50,140],[188,150]]){
+   moveIcing(p)
+   assert.ok(inside([icingFrame.x,icingFrame.y]))
+   assert.deepEqual(fitIcing(icingFrame,[icingFrame.x,icingFrame.y]),[icingFrame.x,icingFrame.y])
+  }
+ }
+ $('clear').onclick();assert.equal(d.icingPos,undefined);assert.ok(!icingFrame)
+ $('undo').onclick();assert.ok(d.icingPos)
  $('send').onclick();bodyEl.children[4].onclick();assert.equal(scrap.length,1)
  $('clear').onclick();assert.equal(d.items.length,0)
  $('share').onclick();let f=bodyEl.children[0].children[0];f.value='i made a cake';f.oninput();bodyEl.children[5].onclick();assert.equal(current.win,f.value)
@@ -254,7 +282,9 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  assert.equal(bea('current.win'),'i ran!')
  assert.equal(bea("$('who').textContent"),'From California, U.S.')
  bea('change({flavor:4,shape:1,msg:"great!",items:[[0,120,80,3],[2,100,90]]})')
+ bea("moveIcing([109,105])")
  bea=player('bea');await tick()
+ assert.equal(bea('d.icingPos.join()'),'109,105')
  assert.equal(bea('d.flavor'),4);assert.equal(bea('d.shape'),1);assert.equal(bea('d.items[0][3]'),3);assert.equal(bea('d.msg'),'great!');assert.equal(bea('dirty'),true)
  bea("$('send').onclick()")
  assert.equal(bea('bodyEl.children[0].children[1].children[1].textContent'),'i ran!')
@@ -269,6 +299,7 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  await alex('check()')
  assert.equal(alex('mail[0].note'),'Congratulations!');assert.equal(alex('JSON.parse(mail[0].cake).shape'),1);assert.equal(alex('JSON.parse(mail[0].cake).items[0][3]'),3)
  assert.equal(alex('mail[0].sender_place'),'JP')
+ assert.equal(alex('JSON.parse(mail[0].cake).icingPos.join()'),'109,105')
  assert.equal(alex("$('arrived').hidden"),false)
  await alex('mailbox()')
  assert.equal(alex("bodyEl.children[0].children[0].children[0].className==='cake-thumb'"),false)

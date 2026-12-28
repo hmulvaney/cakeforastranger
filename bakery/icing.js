@@ -74,7 +74,7 @@ function label(c,d){
  const maxWidth=(hasBorder?[82,68,58,86]:[108,80,58,110])[shape]*k
  const middle=(hasBorder?[88,87,88,87]:[86,89,88,87])[shape]
  const spacing=(hasBorder?[11,10,11,11]:[15,13,11,15])[shape]
- rows.forEach((row,index)=>{
+ const layers=rows.map((row,index)=>{
   const text=row.trim()
   let size=k*(rows.length===1?(hasBorder?[21,18,18,21]:[25,21,18,25])[shape]:spacing)
   ctx.save();ctx.font=icingFont(size)
@@ -95,12 +95,51 @@ function label(c,d){
   mask.fillStyle='#fff';mask.strokeStyle='#fff';mask.lineJoin='round';mask.lineCap='round';mask.lineWidth=Math.max(1,size*.05)
   mask.strokeText(text,pad+left,pad+ascent);mask.fillText(text,pad+left,pad+ascent)
   sculptIcing(layer,palette,size)
-  const center=(middle+(index-(rows.length-1)/2)*spacing)*k
+  const offset=(index-(rows.length-1)/2)*spacing
+  return {layer,offset,size,rx:(left+right)/2/k+1,ry:(ascent+descent)/2/k+1}
+ })
+ const frame={layers,shape,middle,k}
+ const [x,y]=d.icingPos?fitIcing(frame,d.icingPos):[120,middle]
+ drawIcing(ctx,frame,x,y)
+ return {...frame,x,y}
+}
+function drawIcing(ctx,{layers,k},x,y){
+ for(const {layer,offset,size} of layers){
   ctx.save()
   ctx.imageSmoothingEnabled=true
   ctx.shadowColor='rgba(94,38,54,.36)';ctx.shadowBlur=Math.max(1.1,size*.07)
   ctx.shadowOffsetX=size*.022;ctx.shadowOffsetY=size*.067
-  ctx.drawImage(layer,120*k-w/2,center-h/2)
+  ctx.drawImage(layer,Math.round(x*k-layer.width/2),Math.round((y+offset)*k-layer.height/2))
   ctx.restore()
- })
+ }
+}
+// Each vertical slice of the cake runs from its top outline to the base.
+// Keep the full width of each line inside, even at a heart or star's notch.
+const icingEdges=shapePolygons.map(poly=>Array.from({length:240},(_,x)=>{
+ const hits=spanAt(poly,x+.5)
+ return hits.length>=2?[hits[0]+1,hits.at(-1)+35]:null
+}))
+function fitIcing(frame,[x,y]){
+ if(!frame.ranges){
+  const edges=icingEdges[frame.shape]
+  frame.ranges=[]
+  for(let cx=51;cx<=189;cx++){
+   let lo=58,hi=153
+   for(const {rx,ry,offset} of frame.layers){
+    for(let i=Math.floor(cx-rx);i<=Math.ceil(cx+rx);i++){
+     if(!edges[i]){hi=0;break}
+     lo=Math.max(lo,edges[i][0]+ry-offset)
+     hi=Math.min(hi,edges[i][1]-ry-offset)
+    }
+   }
+   if(Math.ceil(lo)<=Math.floor(hi))frame.ranges.push([cx,Math.ceil(lo),Math.floor(hi)])
+  }
+ }
+ let best=Infinity,result=[120,frame.middle]
+ for(const [cx,lo,hi] of frame.ranges){
+  const cy=Math.max(lo,Math.min(hi,Math.round(y)))
+  const distance=(cx-x)**2+(cy-y)**2
+  if(distance<best){best=distance;result=[cx,cy]}
+ }
+ return result
 }

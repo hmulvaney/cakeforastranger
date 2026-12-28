@@ -305,7 +305,7 @@ if(!offline){
 }
 
 function encodeTicket(win,c,note="",origin=""){
- const json=JSON.stringify([win,c?[c.flavor,c.trim,c.msg,c.color,c.items.flatMap(t=>t.slice(0,3)),...(c.items.some(t=>t.length===4)?[c.shape??0,c.items.map(t=>t[3]??2)]:c.shape===undefined?[]:[c.shape])]:null,note,origin])
+ const json=JSON.stringify([win,c?[c.flavor,c.trim,c.msg,c.color,c.items.flatMap(t=>t.slice(0,3)),...(c.icingPos||c.items.some(t=>t.length===4)?[c.shape??0,c.items.map(t=>t[3]??2),...(c.icingPos?[c.icingPos]:[])]:c.shape===undefined?[]:[c.shape])]:null,note,origin])
  return 'CAKE1-'+btoa(Array.from(new TextEncoder().encode(json),n=>String.fromCharCode(n)).join(''))
 }
 function decodeTicket(text){
@@ -314,7 +314,8 @@ function decodeTicket(text){
  const [win,a,note="",origin=""]=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.slice(6)),x=>x.charCodeAt(0))))
  if(typeof win!=='string'||!win.trim()||win.length>70)throw Error()
  if(!validPlace(origin)||typeof note!=='string'||note.length>160)throw Error();if(!a)return {win,ticket:true,origin}
- const [flavor,trim,msg,color,flat,shape,sizes]=a
+ const [flavor,trim,msg,color,flat,shape,sizes,icingPos]=a
+ if(icingPos!==undefined&&(!Array.isArray(icingPos)||icingPos.length!==2||!icingPos.every(Number.isInteger)||icingPos[0]<50||icingPos[0]>190||icingPos[1]<58||icingPos[1]>153))throw Error()
  if(shape!==undefined&&(!Number.isInteger(shape)||!shapeNames[shape]))throw Error()
  if(!Number.isInteger(flavor)||!flavors[flavor]||!Number.isInteger(color)||!inks[color]||typeof trim!=='boolean'||typeof msg!=='string'||msg.length>33||msg.split('\n').length>2||!Array.isArray(flat)||flat.length>192||flat.length%3||!flat.every(Number.isInteger))throw Error()
  if(sizes!==undefined&&(!Array.isArray(sizes)||sizes.length!==flat.length/3||!sizes.every(n=>Number.isInteger(n)&&n>=0&&n<=4)))throw Error()
@@ -325,7 +326,7 @@ function decodeTicket(text){
  const size=sizes?.[k/3]??2
  items.push(size===2?[i,x,y]:[i,x,y,size])
  }
- return {win,note,origin,design:{flavor,trim,msg,color,items,...(shape===undefined?{}:{shape})}}
+ return {win,note,origin,design:{flavor,trim,msg,color,items,...(shape===undefined?{}:{shape}),...(icingPos?{icingPos}:{})}}
 }
 function ticket(win,design,note="",origin=place){
  const box=node('textarea');box.readOnly=true;box.rows=3;box.value=encodeTicket(win,design,note,origin);box.setAttribute('aria-label','Bakery code')

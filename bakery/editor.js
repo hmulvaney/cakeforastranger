@@ -94,13 +94,44 @@ function previewTopping(item){
  const temp=canvas(48,48);use(temp);drawTopping([id,24,24,s])
  cursor.dataset.pick="";cursor.replaceChildren(temp);cursor.hidden=false;centerAt(cursor,x,y)
 }
+function updateIcingTools(){
+ const hint=$('icing-hint'),center=$('center-icing')
+ if(!hint||!center)return
+ hint.textContent=icingFrame?'Drag text or tap the cake':'Write in icing'
+ center.hidden=!icingFrame
+ center.disabled=!d.icingPos
+}
+function hitIcing([x,y],touch=false){
+ if(!icingFrame)return false
+ const pad=(touch?8:4)*240/cake.getBoundingClientRect().width
+ return icingFrame.layers.some(row=>Math.abs(x-icingFrame.x)<=row.rx+pad&&Math.abs(y-icingFrame.y-row.offset)<=row.ry+pad)
+}
+function moveIcing(point){
+ const [x,y]=fitIcing(icingFrame,point)
+ if(x===icingFrame.x&&y===icingFrame.y)return
+ change({icingPos:x===120&&y===icingFrame.middle?null:[x,y]})
+}
+function previewIcing(a,p){
+ if(!a.base){
+  // Reuse the sculpted letters and cake while dragging. Commit only on drop.
+  a.base=canvas(cake.width,cake.height)
+  render(a.base,{...d,msg:''})
+  cursor.hidden=true;highlight(null)
+ }
+ const {x,y}=a.frame
+ a.dest=fitIcing(a.frame,[x+p[0]-a.p[0],y+p[1]-a.p[1]])
+ const ctx=cake.getContext('2d')
+ ctx.drawImage(a.base,0,0)
+ drawIcing(ctx,a.frame,...a.dest)
+}
 function bindEditor(){
  cake.onpointerdown=e=>{
   if(e.button!==0||e.isPrimary===false||gesture)return
   ignoreClick=false
-  const p=coords(e),hit=hitTopping(p,e.pointerType==='touch')
-  if(hit<0)return
-  gesture={id:e.pointerId,hit,p,x:e.clientX,y:e.clientY,moved:false}
+  const p=coords(e),touch=e.pointerType==='touch',hit=hitTopping(p,touch)
+  const text=hitIcing(p,touch)&&(tab===2||hit<0)
+  if(!text&&hit<0)return
+  gesture={id:e.pointerId,hit,p,x:e.clientX,y:e.clientY,moved:false,frame:text?icingFrame:null}
   cake.setPointerCapture?.(e.pointerId)
  }
  cake.onpointermove=e=>{
@@ -111,9 +142,11 @@ function bindEditor(){
   if(!a.moved){
    if(Math.hypot(e.clientX-a.x,e.clientY-a.y)<5)return
    a.moved=true;cake.style.cursor='grabbing'
+   if(a.frame)return previewIcing(a,p)
    render(cake,{...d,items:d.items.filter((_,i)=>i!==a.hit)})
    previewTopping(item)
   }
+  if(a.frame)return previewIcing(a,p)
   const q=[item[1]+p[0]-a.p[0],item[2]+p[1]-a.p[1]]
   a.dest=inside(q)?q:null
   centerAt(cursor,...q);cursor.style.opacity=a.dest?'1':'.4'
@@ -123,6 +156,16 @@ function bindEditor(){
   const a=gesture
   if(!a||a.id!==e.pointerId)return
   gesture=null;ignoreClick=true;cursor.hidden=true;cursor.style.opacity='';cake.style.cursor='crosshair'
+  if(a.frame){
+   if(cancel){paintAll();highlight(d.items[selected]);return}
+   leaveEdit()
+   if(a.moved){
+    previewIcing(a,coords(e))
+    moveIcing(a.dest)
+   }
+   if(tab!==2){tab=2;tray()}
+   return
+  }
   if(cancel||(a.moved&&!a.dest)){
    paintAll();highlight(d.items[selected])
    if(!cancel)toast('Drop on the cake to move it.')
@@ -140,6 +183,7 @@ function bindEditor(){
  cake.onclick=e=>{
   if(ignoreClick){ignoreClick=false;return}
   const p=coords(e),hit=hitTopping(p)
+  if(icingFrame&&tab===2&&inside(p))return moveIcing(p)
   if(hit>=0)return editAt(hit)
   if(selected>=0){if(inside(p))moveItem(p);else finishEdit();return}
   if(tab!==1){tab=1;tray();return}
@@ -158,16 +202,18 @@ function bindEditor(){
    if(key==='Delete'||key==='Backspace'){e.preventDefault();removeItem();return}
    if(['Escape','Enter',' '].includes(key)){e.preventDefault();finishEdit();return}
   }
-  const step=selected<0||e.shiftKey?4:1
+  const movingText=tab===2&&icingFrame
+  const step=e.shiftKey||(!movingText&&selected<0)?4:1
   const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[key]
   if(delta){
    e.preventDefault()
+   if(movingText)return moveIcing([icingFrame.x+delta[0],icingFrame.y+delta[1]])
    const origin=selected<0?pos:d.items[selected].slice(1,3),p=origin.map((n,i)=>n+delta[i])
    if(selected>=0)moveItem(p)
    else hover(inside(p)?p:inside(pos)?pos:[120,86])
   }
   if([' ','Enter'].includes(key)){
-   e.preventDefault();const hit=hitTopping(pos);if(hit>=0)editAt(hit);else addTopping(pos)
+   e.preventDefault();if(movingText)return;const hit=hitTopping(pos);if(hit>=0)editAt(hit);else addTopping(pos)
   }
  }
 }
