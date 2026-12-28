@@ -65,10 +65,15 @@ function label(c,d){
  const rows=d.msg.trim().split('\n').filter(r=>r.trim())
  if(!rows.length)return
  const ctx=c.getContext('2d'),palette=glaze[d.color]||glaze[1],k=c.width/240
- const shape=d.shape??0,maxWidth=[108,80,58,110][shape]*k
+ const shape=d.shape??0
+ // Leave room for the sides of a decorated cake, in either editing order.
+ const hasBorder=d.items.length>=4&&d.items.some(([,x,y])=>Math.abs(x-120)>=40&&y>=75&&y<=101)
+ const maxWidth=(hasBorder?[82,68,58,86]:[108,80,58,110])[shape]*k
+ const middle=(hasBorder?[88,87,88,87]:[86,89,88,87])[shape]
+ const spacing=(hasBorder?[11,10,11,11]:[15,13,11,15])[shape]
  rows.forEach((row,index)=>{
   const text=row.trim()
-  let size=k*(rows.length===1?[25,21,18,25][shape]:[14.8,12.5,11,14.8][shape])
+  let size=k*(rows.length===1?(hasBorder?[21,18,18,21]:[25,21,18,25])[shape]:spacing)
   ctx.save();ctx.font=icingFont(size)
   const measured=ctx.measureText(text)
   if(measured.width>maxWidth)size*=maxWidth/measured.width
@@ -87,7 +92,7 @@ function label(c,d){
   mask.fillStyle='#fff';mask.strokeStyle='#fff';mask.lineJoin='round';mask.lineCap='round';mask.lineWidth=Math.max(1,size*.05)
   mask.strokeText(text,pad+left,pad+ascent);mask.fillText(text,pad+left,pad+ascent)
   sculptIcing(layer,palette,size)
-  const center=([86,89,88,87][shape]+(index-(rows.length-1)/2)*[15,13,11,15][shape])*k
+  const center=(middle+(index-(rows.length-1)/2)*spacing)*k
   ctx.save()
   ctx.imageSmoothingEnabled=true
   ctx.shadowColor='rgba(94,38,54,.36)';ctx.shadowBlur=Math.max(1.1,size*.07)

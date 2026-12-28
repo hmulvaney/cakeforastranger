@@ -145,6 +145,22 @@ test('all game controls initialize and work offline',async()=>{
  assert.equal(d.items.length,0);assert.equal(d.msg,'');assert.equal(d.trim,false);assert.deepEqual(decodeTicket(encodeTicket('hello 🎂',d)).design,d);assert.equal(decodeTicket(encodeTicket('🎉')).win,'🎉');assert.throws(()=>decodeTicket('hello'))
  assert.equal(toppings.length,12)
  assert.equal($('tray').children[0].children.length,12)
+ for(let shape=0;shape<4;shape++){
+  for(let i=0;i<12;i++){
+   const design={...initial(),shape},pieces=borderPieces(design,i)
+   assert.equal(pieces.length,borderSpots[shape].length);assert.ok(pieces.length>=5)
+   assert.ok(pieces.every(([,x,y])=>shapeInside(shape,x,y)))
+   assert.equal(borderPieces({...design,items:pieces},i).length,0)
+   const existing=pieces[0]
+   assert.equal(borderPieces({...design,items:[existing]},i).length,pieces.length-1)
+  }
+ }
+ addBorder();assert.equal(d.items.length,12)
+ const afterBorder=stack.length;addBorder();assert.equal(stack.length,afterBorder)
+ editAt(3);removeItem();assert.equal(d.items.length,11)
+ $('undo').onclick();assert.equal(d.items.length,12)
+ $('undo').onclick();assert.equal(d.items.length,0)
+ assert.equal($('clear').disabled,true)
  for(let i=0;i<12;i++){$('tray').children[0].children[i].onclick();cake.onclick({clientX:84+i%4*22,clientY:80+Math.floor(i/4)*18})}
  assert.equal(d.items.length,12)
  $('undo').onclick();assert.equal(d.items.length,11)

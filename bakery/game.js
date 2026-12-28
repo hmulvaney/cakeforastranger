@@ -23,7 +23,7 @@ function showWin(){
  $('send').disabled=$('next').disabled=!!current.loading
 }
 function paintAll(){
- applyTheme(d.flavor);render($('cake'),d);$('undo').disabled=!stack.length;$('redo').disabled=!ahead.length
+ applyTheme(d.flavor);render($('cake'),d);$('clear').disabled=!d.items.length&&!d.msg&&!d.trim;$('undo').disabled=!stack.length;$('redo').disabled=!ahead.length
 }
 let lastTyping=0
 function change(p,typing=false){
@@ -77,9 +77,14 @@ function tray(){
   area.append(tiles)
   if(swapping){
    hint.append(node('span','','Choose a replacement'),button('Cancel',()=>{swapping=false;tray()}))
-  }else if(d.items.length){
-   hint.append(node('span','','Tap to edit or drag to move.'),button('Edit',()=>editAt(d.items.length-1)))
-  }else hint.textContent='Pick a topping, then tap the cake!'
+  }else{
+   hint.classList.add('topping-actions')
+   const border=pic(button('Add border',addBorder,'border-action'),toppings[pick],25)
+   border.title='Decorate the edge with '+toppings[pick].toLowerCase()
+   const edit=button('Edit',()=>editAt(d.items.length-1))
+   hint.append(node('span','',d.items.length?'Drag to move':'Tap to place'),border)
+   if(d.items.length)hint.append(edit)
+  }
   area.append(hint)
  }else if(!tab){
   tiles.classList.add('frost')

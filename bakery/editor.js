@@ -171,3 +171,31 @@ function bindEditor(){
   }
  }
 }
+
+// Mirror a hand-spaced half border. The points account for perspective
+// and leave the middle of each shape open for a short message.
+const borderSpots=[
+ [[0,68],[28,70],[51,78],[60,89],[51,100],[28,107],[0,110]],
+ [[23,70],[47,71],[60,81],[47,92],[29,102],[0,111]],
+ [[0,67],[49,82],[32,106]],
+ [[0,69],[26,69],[53,69],[53,87],[53,106],[26,106],[0,106]]
+].map(side=>side.flatMap(([x,y])=>x?[[120-x,y],[120+x,y]]:[[120,y]]).sort((a,b)=>a[1]-b[1]))
+function borderPieces(design,id){
+ const shape=design.shape??0
+ const size=spriteScale(id)>1||id===10?0:1
+ const radius=topRadius(id,size)
+ const pieces=[]
+ for(const [x,y] of borderSpots[shape]){
+  if(!shapeInside(shape,x,y))continue
+  const crowded=design.items.some(([i,u,v,s])=>Math.hypot(x-u,y-v)<radius+topRadius(i,s)-1)
+  if(!crowded)pieces.push([id,x,y,size])
+ }
+ return pieces
+}
+function addBorder(){
+ const pieces=borderPieces(d,pick)
+ if(!pieces.length)return toast('No open spots along the edge.')
+ if(d.items.length+pieces.length>64)return toast('Remove a few toppings to fit the border.')
+ change({items:d.items.concat(pieces)})
+ beep(720);tray()
+}

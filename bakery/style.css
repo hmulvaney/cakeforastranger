@@ -225,3 +225,25 @@ textarea,input,.field textarea,.place select{border-color:var(--stroke)}
  .edit-name{font-size:15px;gap:7px}
  .edit-head button,.edit-size button,.edit-actions button{min-height:37px}
 }
+
+/* Reserve space for the editor so selecting a topping doesn't move the cake. */
+.hint.topping-actions{justify-content:space-between;gap:7px}
+.topping-actions span{flex:1;text-align:left}
+.topping-actions button{padding:2px 10px}
+.topping-actions .border-action{gap:3px;background:var(--tab)}
+@media(min-width:736px) and (max-width:980px){
+ #tray{min-height:268px}
+ .topping-actions button{padding:2px 6px;font-size:13px}
+ .topping-actions .border-action canvas{width:20px!important;height:20px!important}
+}
+@media(max-width:735px){
+ #tray{min-height:196px}
+ .hint.topping-actions{margin:10px 0 2px}
+ .topping-actions button{font-size:13px;padding:2px 9px;min-height:38px}
+ .edit-actions button,.edit-size button,.edit-head button{min-height:40px}
+}
+@media(max-width:360px){
+ .topping-actions button{padding:2px 6px}
+ .topping-actions span{font-size:12px}
+ .topping-actions .border-action canvas{width:20px!important;height:20px!important}
+}
