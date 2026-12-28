@@ -1,0 +1,238 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import fs from 'node:fs'
+import vm from 'node:vm'
+import app from './dist/server/index.js'
+const read=f=>fs.readFileSync(f,'utf8')
+const db=new DatabaseSync(':memory:')
+for(const {tag} of JSON.parse(read('drizzle/meta/_journal.json')).entries)db.exec(read('drizzle/'+tag+'.sql'))
+const env={DB:{prepare(sql){let q=db.prepare(sql);return {bind(...args){return {
+ run(){return {meta:q.run(...args)}},all(){return {results:q.all(...args)}},first(){return q.get(...args)||null},execute(){return q.columns().length?this.all():this.run()}
+}}}},batch(queries){db.exec('BEGIN');try{const out=queries.map(q=>q.execute());db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}}}
+const origin='https://test.local'
+async function call(id,data){
+ const r=await app.fetch(new Request(origin+'/bakery',{method:data?'POST':'GET',body:data&&JSON.stringify(data),headers:{origin,'oai-authenticated-user-id':id,'content-type':'application/json'}}),env)
+ assert.notEqual(r.status,503,'query failed: '+data?.action)
+ return r.json()
+}
+const share=(id,win,place='')=>call(id,{action:'share',win,place})
+const match=async(id,skip='')=>(await call(id,{action:'match',id:skip})).match
+const cake={flavor:6,trim:true,msg:'woo!',color:2,items:[[0,120,80]]}
+test('three strangers, two consecutive rounds, two locations and private notes',async()=>{
+ const win='i did it!'
+ assert.ok((await share('a','please email me @example.com')).error)
+ assert.ok((await share('a',win,'123 main street')).error)
+ assert.ok((await share('a',win,'US-California')).ok)
+ assert.equal(await match('a'),null)
+ const prompt=await match('b')
+ assert.deepEqual(Object.keys(prompt).sort(),['id','origin','win'])
+ assert.equal(prompt.origin,'US-California')
+ const {id}=prompt
+ assert.deepEqual(await match('b'),prompt)
+ assert.equal(await match('c'),null)
+ const send={action:'send',id,cake:{...cake,color:11,shape:2},note:'Great job. Proud of you!',place:'JP',win:'i washed the pan'}
+ assert.ok((await call('a',send)).error)
+ assert.ok((await call('b',{...send,cake:{...cake,flavor:200}})).error)
+ assert.ok((await call('b',{...send,cake:{...cake,color:12}})).error)
+ assert.ok((await call('b',{...send,cake:{...cake,shape:4}})).error)
+ for(const bad of [-1,5,1.4,null])assert.ok((await call('b',{...send,cake:{...cake,items:[[2,120,80,bad]]}})).error)
+ assert.ok((await call('c',send)).error)
+ assert.ok((await call('b',{...send,note:'http://example.com'})).error)
+ assert.deepEqual(await call('b',send),{ok:true,shared:true})
+ assert.ok((await call('b',send)).error)
+ assert.deepEqual(await call('c'),{mine:[],gift:false,waiting:true})
+ const delivered=(await call('a')).mine[0]
+ assert.deepEqual(JSON.parse(delivered.cake),send.cake)
+ assert.equal(delivered.note,send.note);assert.equal(delivered.sender_place,'JP')
+ assert.equal((await call('b')).mine.length,2)
+ const other=await match('c')
+ assert.equal(other.origin,'JP');assert.equal(other.win,send.win)
+ assert.ok((await call('c',{action:'send',id:other.id,cake,place:'GB'})).ok)
+ assert.ok((await call('b')).mine.some(m=>m.mine&&m.sender_place==='GB'))
+ assert.ok((await call('c',{action:'thank',id})).error)
+ assert.ok((await call('a',{action:'thank',id})).ok)
+ assert.equal((await call('b')).mine.find(m=>m.id===id).thanked,1)
+ assert.ok((await call('a',{action:'report',id})).ok)
+ assert.equal((await call('a')).mine.length,0)
+ await share('c','i won!')
+ const another=await match('b')
+ assert.equal(another.win,'i won!')
+ assert.ok((await call('b',{action:'send',id:another.id,cake})).ok)
+})
+test('empty queue, gift for one other guest only',async()=>{
+ assert.equal(await match('a'),null)
+ const result=await call('a',{action:'send',cake,place:'US',note:'Have some cake',win:'finished my first 5k'})
+ assert.ok(result.shared)
+ assert.equal((await call('a')).gift,false)
+ assert.ok((await call('a',{action:'claim'})).error)
+ assert.equal((await call('b')).gift,true)
+ assert.equal((await call('b',{action:'claim'})).gift.note,'Have some cake')
+ assert.ok((await call('c',{action:'claim'})).error)
+})
+test('releasing, reporting, expiring a reservation and rejecting stale submissions',async()=>{
+ const first=await match('b')
+ await share('c','second')
+ const second=await match('b',first.id)
+ assert.notEqual(second.id,first.id)
+ assert.ok((await call('b',{action:'report',id:second.id})).ok)
+ assert.equal((await match('d')).id,first.id)
+ db.exec("UPDATE orders SET hold_until=0 WHERE held_by='user:d'")
+ assert.equal((await match('e')).id,first.id)
+ assert.ok((await call('d',{action:'send',id:first.id,cake,win:'stale'})).error)
+ assert.deepEqual((await call('d')).mine,[])
+ assert.ok((await call('e',{action:'send',id:first.id,cake})).ok)
+})
+test('favicon is self-contained and served with the Worker',async()=>{
+ const page=await (await app.fetch(new Request(origin),env)).text()
+ assert.match(page,/<link rel="icon" type="image\/svg\+xml" href="\/favicon.svg">/)
+ const res=await app.fetch(new Request(origin+'/favicon.svg'),{})
+ assert.equal(res.status,200);assert.match(res.headers.get('content-type'),/image\/svg\+xml/)
+ assert.match(await res.text(),/<svg[^>]*viewBox="0 0 32 32"/)
+ assert.match(read('outputs/Cake-Studio.html'),/href="data:image\/svg\+xml,/)
+})
+test('Worker serves Caveat and any installed OpenAI Sans weights',async()=>{
+ const page=await (await app.fetch(new Request(origin),env)).text()
+ assert.match(page,/"OpenAI Sans",Arial,sans-serif/)
+ for(const weight of ['Regular','Semibold','Bold']){
+ const name='OpenAISans-'+weight+'.woff2'
+ const res=await app.fetch(new Request(origin+'/fonts/'+name),{})
+ if(!fs.existsSync('bakery/fonts/'+name)){assert.equal(res.status,404);assert.ok(!page.includes('/fonts/'+name));continue}
+ assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),'font/woff2')
+ const bytes=new Uint8Array(await res.arrayBuffer());assert.equal(new TextDecoder().decode(bytes.slice(0,4)),'wOF2')
+ }
+ assert.equal((await app.fetch(new Request(origin+'/fonts/missing.woff2'),{})).status,404)
+ const caveat=await app.fetch(new Request(origin+'/fonts/Caveat-Bold.ttf'),{});assert.equal(caveat.status,200);assert.equal(caveat.headers.get('content-type'),'font/ttf');assert.ok((await caveat.arrayBuffer()).byteLength>10000)
+ assert.match(await (await app.fetch(new Request(origin+'/fonts/Caveat-OFL.txt'),{})).text(),/SIL OPEN FONT LICENSE/)
+ assert.match(read('outputs/Cake-Studio.html'),/data:font\/ttf;base64,/)
+})
+test('active reservation renews; expired reservation cannot send or report',async()=>{
+ db.exec('DELETE FROM orders')
+ assert.ok((await share('lease-owner','a tiny win')).ok)
+ const {id}=await match('lease-baker')
+ db.prepare('UPDATE orders SET hold_until=? WHERE id=?').run(Date.now()+1000,id)
+ assert.equal((await call('lease-baker',{action:'renew',id})).renewed,true)
+ assert.ok(db.prepare('SELECT hold_until FROM orders WHERE id=?').get(id).hold_until>Date.now()+10*60000)
+ db.prepare('UPDATE orders SET hold_until=0 WHERE id=?').run(id)
+ assert.equal((await call('lease-baker',{action:'renew',id})).renewed,false)
+ assert.ok((await call('lease-baker',{action:'send',id,cake})).error)
+ assert.ok((await call('lease-baker',{action:'report',id})).error)
+ assert.equal((await match('new-baker')).id,id)
+ assert.ok((await call('new-baker',{action:'send',id,cake})).ok)
+})
+test('guests use an HTTP-only cookie, external submissions blocked',async()=>{
+ const guest=await app.fetch(new Request(origin+'/bakery'),env)
+ const cookie=guest.headers.get('set-cookie')
+ assert.ok(cookie.includes('HttpOnly'))
+ const post=host=>app.fetch(new Request(origin+'/bakery',{method:'POST',headers:{origin:host,'content-type':'application/json',cookie:cookie.split(';')[0]},body:JSON.stringify({action:'share',win:'landed!'})}),env)
+ assert.equal((await post('https://other.test')).status,403)
+ assert.equal((await post(origin)).status,200)
+ const inbox=await app.fetch(new Request(origin+'/bakery',{headers:{cookie:cookie.split(';')[0]}}),env)
+ assert.equal((await inbox.json()).mine[0].win,'landed!')
+})
+test('all game controls initialize and work offline',async()=>{
+ const page=read('outputs/Cake-Studio.html')
+ const code=page.split('<script>')[1].split('</script>')[0]
+ const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]||(()=>{})}})
+ class El{
+ constructor(){this.style={setProperty(){}};this.classList={toggle(){},add(){}};this.dataset={};this.children=[];this.lastChild={}}
+ getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
+ const els=Object.fromEntries([...page.matchAll(/ id="(.*?)"/g)].map(m=>[m[1],new El()]))
+ const tabs=[new El(),new El(),new El(),new El()]
+ const document={getElementById:id=>els[id],body:new El(),createElement:()=>new El(),querySelectorAll:s=>s==='nav button'?tabs:[]}
+ Object.assign(els.cake,{width:960,height:800})
+ vm.runInNewContext(code+"\n"+`
+ assert.equal(d.items.length,0);assert.equal(d.msg,'');assert.equal(d.trim,false);assert.deepEqual(decodeTicket(encodeTicket('hello 🎂',d)).design,d);assert.equal(decodeTicket(encodeTicket('🎉')).win,'🎉');assert.throws(()=>decodeTicket('hello'))
+ assert.equal(toppings.length,12)
+ assert.equal($('tray').children[0].children.length,12)
+ for(let i=0;i<12;i++){$('tray').children[0].children[i].onclick();cake.onclick({clientX:84+i%4*22,clientY:80+Math.floor(i/4)*18})}
+ assert.equal(d.items.length,12)
+ $('undo').onclick();assert.equal(d.items.length,11)
+ $('redo').onclick();assert.equal(d.items.length,12)
+ cake.onclick({clientX:84,clientY:80})
+ assert.equal(selected,0);assert.equal(d.items.length,12)
+ cake.onclick({clientX:120,clientY:133});assert.deepEqual(d.items[0],[0,120,133])
+ resizeItem(1);assert.deepEqual(d.items[0],[0,120,133,3])
+ assert.deepEqual(decodeTicket(encodeTicket('test',d)).design,d)
+ $('tray').children[2].children[0].onclick();$('tray').children[0].children[5].onclick()
+ assert.deepEqual(d.items[0],[5,120,133,3]);assert.equal(d.items[1][0],1)
+ copyItem();assert.equal(selected,12);assert.equal(d.items.length,13)
+ assert.notDeepEqual(d.items[0],d.items[12]);assert.equal(d.items[12][3],3)
+ removeItem();assert.equal(d.items.length,12)
+ $('undo').onclick();assert.equal(d.items.length,13);$('redo').onclick();assert.equal(d.items.length,12)
+ const ev=(x,y)=>({pointerType:'touch',clientX:x,clientY:y,button:0,pointerId:1})
+ const before=stack.length
+ cake.onpointerdown(ev(120,133));cake.onpointermove(ev(130,132));cake.onpointermove(ev(140,132))
+ cake.onpointerup(ev(140,132));cake.onclick(ev(140,132))
+ assert.equal(selected,0);assert.deepEqual(d.items[0],[5,140,132,3]);assert.equal(stack.length,before+1)
+ cake.onpointerdown(ev(140,132));cake.onpointermove(ev(10,10));cake.onpointerup(ev(10,10));cake.onclick(ev(10,10))
+ assert.deepEqual(d.items[0],[5,140,132,3]);assert.equal(stack.length,before+1)
+ cake.onpointerdown(ev(140,132));cake.onpointermove(ev(100,130));cake.onpointercancel(ev(100,130))
+ assert.deepEqual(d.items[0],[5,140,132,3])
+ const key=k=>cake.onkeydown({key:k,preventDefault(){}})
+ key('ArrowLeft');assert.equal(d.items[0][1],139)
+ key('Delete');assert.equal(d.items.length,11);assert.equal(d.items[0][0],1)
+ $('undo').onclick();assert.equal(d.items.length,12)
+ change({items:[...d.items,d.items[0]]});assert.equal(hitTopping([139,132]),12)
+ editAt(12);key(']');assert.equal(selected,0);key('[');assert.equal(selected,12);removeItem()
+ tabs[0].onclick();$('tray').children[0].children[4].onclick();assert.equal(d.flavor,4);assert.equal(activeTheme,4)
+ tabs[3].onclick();assert.equal($('tray').children[0].children.length,4)
+ for(let i=0;i<4;i++){ $('tray').children[0].children[i].onclick();assert.equal(d.shape,i);assert.equal(d.items.length,12);assert.ok(d.items.every(([,x,y])=>shapeInside(i,x,y)));assert.equal(decodeTicket(encodeTicket('win',d)).design.shape,i) }
+ $('undo').onclick();assert.equal(d.shape,2);$('redo').onclick();assert.equal(d.shape,3)
+ let old={flavor:1,trim:false,msg:'hi',color:0,items:[]};assert.deepEqual(decodeTicket(encodeTicket('win',old)).design,old)
+ tabs[2].onclick();let input=$('tray').children[1];input.value='you did it';input.oninput();assert.equal(d.msg,input.value);assert.equal(inks.length,12);assert.equal(glaze.length,12);assert.equal($('tray').children[2].children.length,12);for(let i=0;i<12;i++){$('tray').children[2].children[i].onclick();assert.equal(d.color,i)}
+ $('send').onclick();bodyEl.children[4].onclick();assert.equal(scrap.length,1)
+ $('clear').onclick();assert.equal(d.items.length,0)
+ $('share').onclick();let f=bodyEl.children[0].children[0];f.value='i made a cake';f.oninput();bodyEl.children[5].onclick();assert.equal(current.win,f.value)
+ `,{document,tabs,assert,TextEncoder,TextDecoder,btoa,atob,location:{protocol:'file:'},setTimeout(){},clearTimeout(){},console})
+})
+
+test("hosted front end against the Worker: round trip and immediate replay",async()=>{
+
+ db.exec('DELETE FROM orders')
+ const page=await (await app.fetch(new Request(origin),env)).text()
+ assert.doesNotMatch(page,/Leave out names, links and contact details[.]|Two lines, up to 16 characters each[.]|Your note goes with the cake[.]/)
+ const code=page.split('<script>')[1].split('</script>')[0]
+ const deviceStorage=new Map()
+ function player(who){
+ const map=deviceStorage.get(who)||new Map();deviceStorage.set(who,map)
+ const localStorage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)}
+ const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]||(()=>{})}})
+ class El{
+ constructor(){this.style={setProperty(){}};this.classList={toggle(){},add(){}};this.dataset={};this.children=[];this.lastChild={}}
+ querySelector(){return new El()}after(){}getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
+ const els=Object.fromEntries([...page.matchAll(/ id="(.*?)"/g)].map(m=>[m[1],new El()]))
+ const tabs=[new El(),new El(),new El(),new El()]
+ const document={getElementById:id=>els[id],body:new El(),createElement:()=>new El(),querySelectorAll:s=>s==='nav button'?tabs:[]}
+ Object.assign(els.cake,{width:960,height:800})
+
+ const context=vm.createContext({document,tabs,assert,localStorage,TextEncoder,TextDecoder,btoa,atob,AbortSignal,setTimeout(){},setInterval(){},clearTimeout(){},console,fetch:async(path,options)=>app.fetch(new Request(origin+path,{...options,headers:{...options.headers,origin,'oai-authenticated-user-id':who}}),env)})
+ vm.runInContext(code,context)
+ return str=>vm.runInContext(str,context)
+ }
+ const tick=()=>new Promise(resolve=>setImmediate(resolve))
+ const alex=player('alex');await tick()
+ assert.equal(alex('current.gift'),true)
+ alex("share();let f=bodyEl.children[0].children[0];f.value='i ran!';f.oninput();place='US-California';bodyEl.children[3].onclick()")
+ await tick()
+ let bea=player('bea');await tick()
+ assert.equal(bea('current.win'),'i ran!')
+ assert.equal(bea("$('who').textContent"),'From California, U.S.')
+ bea('change({flavor:4,shape:1,msg:"great!",items:[[0,120,80,3],[2,100,90]]})')
+ bea=player('bea');await tick()
+ assert.equal(bea('d.flavor'),4);assert.equal(bea('d.shape'),1);assert.equal(bea('d.items[0][3]'),3);assert.equal(bea('d.msg'),'great!');assert.equal(bea('dirty'),true)
+ bea("$('send').onclick();let n=bodyEl.children[1].children[0];n.value='Congratulations!';n.oninput();let w=bodyEl.children[3].children[0];w.value='i swam';w.oninput();place='JP';bodyEl.children[4].onclick()")
+ await tick()
+ assert.equal(bea("$('heading').textContent"),'Cake delivered!')
+ bea('bodyEl.children[1].onclick()');await tick()
+ assert.equal(bea('current.gift'),true)
+ assert.equal(JSON.parse(deviceStorage.get('bea').get('bakery:draft')),null)
+ await alex('check()')
+ assert.equal(alex('mail[0].note'),'Congratulations!');assert.equal(alex('JSON.parse(mail[0].cake).shape'),1);assert.equal(alex('JSON.parse(mail[0].cake).items[0][3]'),3)
+ assert.equal(alex('mail[0].sender_place'),'JP')
+ assert.equal(alex("$('arrived').hidden"),false)
+ alex("$('arrived').onclick()")
+ assert.equal(alex("$('heading').textContent"),'A cake for you!')
+ const carl=player('carl');await tick()
+ assert.equal(carl('current.win'),'i swam')
+})

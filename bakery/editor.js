@@ -1,0 +1,173 @@
+// A selection belongs to this editing session only. The design, undo stack,
+// saved draft and postcard contain just the toppings themselves.
+let selected=-1,swapping=false,gesture=null,ignoreClick=false
+const centerAt=(el,x,y)=>{el.style.left=x/2.4+'%';el.style.top=y/2+'%'}
+function highlight(item){
+ const ring=$('selection')
+ ring.hidden=!item
+ if(!item)return
+ const [id,x,y,size]=item,r=Math.max(9,topRadius(id,size)+2)
+ centerAt(ring,x,y)
+ ring.style.width=r/1.2+'%';ring.style.height=r+'%'
+}
+function leaveEdit(){
+ selected=-1;swapping=false;gesture=null
+ highlight(null);$('mouse').hidden=true;$('cake').style.cursor='crosshair'
+}
+function editAt(index){
+ if(!d.items[index])return
+ selected=index;tab=1;swapping=false;cursor.hidden=true
+ pos=d.items[index].slice(1,3)
+ highlight(d.items[index]);tray()
+}
+function finishEdit(){leaveEdit();tray()}
+function hitTopping([x,y],touch=false){
+ // Prefer the closest center. Stacked objects break ties in paint order.
+ let hit=-1,best=Infinity
+ const min=(touch?16:10)*240/cake.getBoundingClientRect().width
+ for(let j=d.items.length-1;j>=0;j--){
+  const [id,X,Y,s]=d.items[j],dist=Math.hypot(X-x,Y-y)
+  if(dist<=Math.max(min,topRadius(id,s))&&dist<best){hit=j;best=dist}
+ }
+ return hit
+}
+function updateItem(item){
+ if(!d.items[selected])return
+ const items=d.items.slice();items[selected]=item
+ change({items});highlight(item);pos=item.slice(1,3)
+}
+function moveItem(p){
+ if(!inside(p)||selected<0)return
+ const [id,x,y,...rest]=d.items[selected]
+ if(x!==p[0]||y!==p[1])updateItem([id,...p,...rest])
+}
+function resizeItem(step){
+ const [id,x,y,s=2]=d.items[selected],size=s+step
+ if(size<0||size>4)return
+ updateItem(size===2?[id,x,y]:[id,x,y,size]);beep(440+size*65);tray()
+}
+function removeItem(){
+ if(selected<0)return
+ const items=d.items.filter((_,i)=>i!==selected)
+ leaveEdit();change({items});beep(290);tray()
+}
+function copyItem(){
+ if(selected<0||d.items.length>=64)return
+ const [id,x,y,...rest]=d.items[selected]
+ // Find a free spot nearby, with room to tap either copy.
+ let spot,clearance=-1
+ for(const r of [22,32,44,58,74,90,110]){
+  for(let i=0;i<12;i++){
+   const a=i*Math.PI/6,p=[Math.round(x+r*Math.cos(a)),Math.round(y+r*Math.sin(a))]
+   if(!inside(p))continue
+   const gap=Math.min(...d.items.map(([,u,v])=>Math.hypot(p[0]-u,p[1]-v)))
+   if(gap>clearance){spot=p;clearance=gap}
+   if(gap>=20)break
+  }
+  if(clearance>=20)break
+ }
+ if(!spot)return
+ change({items:[...d.items,[id,...spot,...rest]]});beep();editAt(d.items.length-1)
+}
+function editPanel(area){
+ const [id,,,s=2]=d.items[selected],count=d.items.length
+ const header=node('div','edit-head')
+ const cycle=step=>editAt((selected+step+count)%count)
+ const prev=named(button('‹',()=>cycle(-1)),'Previous topping'),next=named(button('›',()=>cycle(1)),'Next topping')
+ prev.disabled=next.disabled=count===1
+ const name=pic(node('span','edit-name',toppings[id]),toppings[id],32)
+ name.append(node('span','edit-index',(selected+1)+'/'+count))
+ name.setAttribute('aria-live','polite')
+ header.append(prev,name,next)
+ const scale=node('div','edit-size')
+ const shrink=named(button('−',()=>resizeItem(-1)),'Make smaller'),grow=named(button('+',()=>resizeItem(1)),'Make larger')
+ shrink.disabled=s===0;grow.disabled=s===4
+ const size=node('span','', ['Tiny','Small','Medium','Large','Extra large'][s]);size.setAttribute('aria-live','polite')
+ scale.append(shrink,size,grow)
+ const actions=node('div','edit-actions')
+ const copy=button('Copy',copyItem);copy.disabled=count>=64
+ actions.append(button('Swap',()=>{swapping=true;tray()}),copy,button('Delete',removeItem,'remove-one'),button('Done',finishEdit,'edit-done'))
+ area.append(header,scale,actions,node('div','edit-tip','Drag or tap a new spot to move.'))
+}
+function previewTopping(item){
+ const [id,x,y,s]=item
+ const temp=canvas(48,48);use(temp);drawTopping([id,24,24,s])
+ cursor.dataset.pick="";cursor.replaceChildren(temp);cursor.hidden=false;centerAt(cursor,x,y)
+}
+function bindEditor(){
+ cake.onpointerdown=e=>{
+  if(e.button!==0||e.isPrimary===false||gesture)return
+  ignoreClick=false
+  const p=coords(e),hit=hitTopping(p,e.pointerType==='touch')
+  if(hit<0)return
+  gesture={id:e.pointerId,hit,p,x:e.clientX,y:e.clientY,moved:false}
+  cake.setPointerCapture?.(e.pointerId)
+ }
+ cake.onpointermove=e=>{
+  const p=coords(e),a=gesture
+  if(!a){if(e.pointerType==='mouse')hover(p);return}
+  if(a.id!==e.pointerId)return
+  const item=d.items[a.hit]
+  if(!a.moved){
+   if(Math.hypot(e.clientX-a.x,e.clientY-a.y)<5)return
+   a.moved=true;cake.style.cursor='grabbing'
+   render(cake,{...d,items:d.items.filter((_,i)=>i!==a.hit)})
+   previewTopping(item)
+  }
+  const q=[item[1]+p[0]-a.p[0],item[2]+p[1]-a.p[1]]
+  a.dest=inside(q)?q:null
+  centerAt(cursor,...q);cursor.style.opacity=a.dest?'1':'.4'
+  highlight(a.dest?[item[0],...q,item[3]]:null)
+ }
+ function end(e,cancel=false){
+  const a=gesture
+  if(!a||a.id!==e.pointerId)return
+  gesture=null;ignoreClick=true;cursor.hidden=true;cursor.style.opacity='';cake.style.cursor='crosshair'
+  if(cancel||(a.moved&&!a.dest)){
+   paintAll();highlight(d.items[selected])
+   if(!cancel)toast('Drop on the cake to move it.')
+   return
+  }
+  if(a.moved){
+   selected=a.hit
+   moveItem(a.dest);paintAll();beep(510)
+  }
+  editAt(a.hit)
+ }
+ cake.onpointerup=e=>end(e)
+ cake.onpointercancel=cake.onlostpointercapture=e=>end(e,true)
+ cake.onpointerleave=cake.onblur=()=>{if(!gesture)cursor.hidden=true}
+ cake.onclick=e=>{
+  if(ignoreClick){ignoreClick=false;return}
+  const p=coords(e),hit=hitTopping(p)
+  if(hit>=0)return editAt(hit)
+  if(selected>=0){if(inside(p))moveItem(p);else finishEdit();return}
+  if(tab!==1){tab=1;tray();return}
+  addTopping(p)
+ }
+ cake.onkeydown=e=>{
+  if(gesture)return
+  const key=e.key
+  if((e.ctrlKey||e.metaKey)&&key.toLowerCase()==='z'){
+   e.preventDefault();if(e.shiftKey)historyStep(ahead,stack);else historyStep(stack,ahead);return
+  }
+  if((key==='['||key===']')&&d.items.length){
+   e.preventDefault();editAt(selected<0?d.items.length-1:(selected+(key==='['?-1:1)+d.items.length)%d.items.length);return
+  }
+  if(selected>=0){
+   if(key==='Delete'||key==='Backspace'){e.preventDefault();removeItem();return}
+   if(['Escape','Enter',' '].includes(key)){e.preventDefault();finishEdit();return}
+  }
+  const step=selected<0||e.shiftKey?4:1
+  const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[key]
+  if(delta){
+   e.preventDefault()
+   const origin=selected<0?pos:d.items[selected].slice(1,3),p=origin.map((n,i)=>n+delta[i])
+   if(selected>=0)moveItem(p)
+   else hover(inside(p)?p:inside(pos)?pos:[120,86])
+  }
+  if([' ','Enter'].includes(key)){
+   e.preventDefault();const hit=hitTopping(pos);if(hit>=0)editAt(hit);else addTopping(pos)
+  }
+ }
+}

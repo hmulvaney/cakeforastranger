@@ -1,0 +1,98 @@
+// Caveat Bold (Impallari Type, SIL OFL) provides natural letter shapes.
+// The mask is sculpted into round buttercream with a height field,
+ // rather than looking like flat text printed on the cake.
+const glaze=[
+ [[107,49,37],[158,86,61],[205,137,105]],
+ [[139,32,69],[220,73,126],[247,147,179]],
+ [[180,144,112],[247,232,199],[255,252,237]],
+ [[74,45,133],[121,81,185],[183,155,229]],
+ [[20,80,76],[36,142,133],[114,203,184]],
+ [[130,25,43],[197,49,74],[243,119,124]],
+ [[170,110,25],[235,176,44],[255,228,127]],
+ [[32,83,141],[76,144,201],[166,213,244]],
+ [[55,107,57],[113,174,115],[196,231,163]],
+ [[164,73,45],[225,135,88],[255,200,156]],
+ [[99,72,145],[168,139,206],[224,204,247]],
+ [[58,35,32],[105,65,54],[164,112,91]]
+]
+const mixColor=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
+const clamp01=v=>Math.max(0,Math.min(1,v))
+const icingFont=s=>'700 '+s+'px "Cake Handwriting", cursive'
+// Chamfer distance to the outside of the glyph. This produces a rounded
+// cross-section along the stroke and smooth little domes at joins.
+function icingHeight(mask,w,h,r){
+ const dist=new Float32Array(w*h),z=new Float32Array(w*h)
+ for(let i=0;i<dist.length;i++)dist[i]=mask[i*4+3]>=128?1e5:0
+ const n=Math.SQRT2
+ for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+  const i=y*w+x
+  dist[i]=Math.min(dist[i],dist[i-1]+1,dist[i-w]+1,dist[i-w-1]+n,dist[i-w+1]+n)
+ }
+ for(let y=h-2;y>0;y--)for(let x=w-2;x>0;x--){
+  const i=y*w+x
+  dist[i]=Math.min(dist[i],dist[i+1]+1,dist[i+w]+1,dist[i+w+1]+n,dist[i+w-1]+n)
+ }
+ for(let i=0;i<z.length;i++){
+  const d=clamp01((dist[i]-.35)/r)
+  z[i]=r*1.1*Math.sqrt(Math.max(0,1-(1-d)**2))
+ }
+ return z
+}
+function sculptIcing(layer,palette,size){
+ const ctx=layer.getContext('2d'),w=layer.width,h=layer.height
+ const image=ctx.getImageData(0,0,w,h),pixels=image.data
+ const height=icingHeight(pixels,w,h,Math.max(2,size*.085))
+ const [shade,body,light]=palette
+ const sample=(x,y)=>x>=0&&x<w&&y>=0&&y<h?height[y*w+x]:0
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x,p=i*4
+  if(!pixels[p+3])continue
+  const nx=(sample(x-1,y)-sample(x+1,y))*.5,ny=(sample(x,y-1)-sample(x,y+1))*.5
+  const len=Math.hypot(nx,ny,1)
+  const diffuse=(nx*-.37+ny*-.58+.72)/len
+  // Rounded frosting with a warm soft side-light, broad highlights and
+  // no heavy contour stroke. Tiny color variations feel less like plastic.
+  const t=clamp01((diffuse+.26)/1.15)
+  let color=t<.64?mixColor(shade,body,t/.64):mixColor(body,light,(t-.64)/.36)
+  const sheen=clamp01((nx*-.22+ny*-.33+.917)/len)**9*.07
+  color=mixColor(color,[255,242,223],sheen)
+  const grain=.9*Math.sin(x*9.11+y*17.13)
+  for(let ch=0;ch<3;ch++)pixels[p+ch]=color[ch]+grain
+ }
+ ctx.putImageData(image,0,0)
+}
+function label(c,d){
+ const rows=d.msg.trim().split('\n').filter(r=>r.trim())
+ if(!rows.length)return
+ const ctx=c.getContext('2d'),palette=glaze[d.color]||glaze[1],k=c.width/240
+ const shape=d.shape??0,maxWidth=[108,80,58,110][shape]*k
+ rows.forEach((row,index)=>{
+  const text=row.trim()
+  let size=k*(rows.length===1?[25,21,18,25][shape]:[14.8,12.5,11,14.8][shape])
+  ctx.save();ctx.font=icingFont(size)
+  const measured=ctx.measureText(text)
+  if(measured.width>maxWidth)size*=maxWidth/measured.width
+  ctx.restore()
+  // Draw actual typeset handwriting to a small alpha mask. Thickening at
+  // the round joins mimics a bag with an open round decorating tip.
+  const measure=canvas(1,1).getContext('2d')
+  measure.font=icingFont(size)
+  const m=measure.measureText(text)
+  const ascent=m.actualBoundingBoxAscent||size*.72,descent=m.actualBoundingBoxDescent||size*.18
+  const left=m.actualBoundingBoxLeft||0,right=m.actualBoundingBoxRight||m.width
+  const pad=Math.ceil(size*.16+3)
+  const w=Math.max(1,Math.ceil(left+right+pad*2)),h=Math.max(1,Math.ceil(ascent+descent+pad*2))
+  const layer=canvas(w,h),mask=layer.getContext('2d')
+  mask.font=icingFont(size);mask.textAlign='left';mask.textBaseline='alphabetic'
+  mask.fillStyle='#fff';mask.strokeStyle='#fff';mask.lineJoin='round';mask.lineCap='round';mask.lineWidth=Math.max(1,size*.05)
+  mask.strokeText(text,pad+left,pad+ascent);mask.fillText(text,pad+left,pad+ascent)
+  sculptIcing(layer,palette,size)
+  const center=([86,89,88,87][shape]+(index-(rows.length-1)/2)*[15,13,11,15][shape])*k
+  ctx.save()
+  ctx.imageSmoothingEnabled=true
+  ctx.shadowColor='rgba(94,38,54,.36)';ctx.shadowBlur=Math.max(1.1,size*.07)
+  ctx.shadowOffsetX=size*.022;ctx.shadowOffsetY=size*.067
+  ctx.drawImage(layer,120*k-w/2,center-h/2)
+  ctx.restore()
+ })
+}

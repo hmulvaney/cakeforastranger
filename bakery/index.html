@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Cake for a Stranger</title><meta name="description" content="Decorate a pixel cake for someone's little win, then share your own."><meta name="theme-color" content="#ffd1dd">
+<link rel="preload" href="/fonts/Caveat-Bold.ttf" as="font" type="font/ttf" crossorigin><link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>/*style*/</style></head>
+<body>
+<main>
+<header>
+ <h1><canvas id="logo" role="img" aria-label="A Cake for a Stranger">A Cake for a Stranger</canvas></h1>
+ <p id="ask">Celebrate a stranger’s little win.</p>
+ <div class="tools"><button id="audio" aria-label="Mute sound"></button><button id="help" aria-label="How to play" title="How to play">?</button></div>
+ <button id="share">Share your win</button>
+ <button id="mail"><i data-pic="Mail"></i>My cakes<b hidden></b></button>
+</header>
+<button id="arrived" hidden></button>
+<section id="studio" class="studio">
+ <div class="bar"><span><i data-pic="Tiny"></i>Cake Studio</span><span class="lives" aria-hidden="true"><i data-pic="Tiny"></i><i data-pic="Tiny"></i><i data-pic="Tiny"></i></span></div>
+ <div class="split">
+  <div id="scene">
+    <canvas id="cake" width="960" height="800" tabindex="0" role="application" aria-label="Cake decorating area. Tap to place or edit. Use arrows and Enter to place, brackets to select, arrows to move, Delete to remove and Escape to finish."></canvas>
+    <div id="note">
+      <i data-pic="Mail"></i><div><span id="who"></span><strong id="win" aria-live="polite"></strong></div>
+      <button id="next" title="Another win" aria-label="Another win"><i data-pic="Reset"></i></button>
+    </div>
+    <span class="glint g1">✦</span><span class="glint g2">✦</span><span class="glint g3">✦</span>
+    <div id="mouse" hidden></div><div id="selection" aria-hidden="true" hidden></div>
+    <div id="history"><button id="undo" title="Undo" aria-label="Undo"><i data-pic="Undo"></i></button><button id="redo" title="Redo" aria-label="Redo"><i data-pic="Redo"></i></button></div>
+    <button id="clear" title="Start with a bare cake">Clear</button>
+  </div>
+  <aside>
+   <nav><button data-tab="0"><i data-pic="Bag"></i>Frosting</button><button data-tab="1"><i data-pic="Cherries"></i>Toppings</button><button data-tab="2"><i data-pic="Pencil"></i>Icing</button><button data-tab="3"><i data-pic="Heart"></i>Shape</button></nav>
+   <div id="tray"></div>
+   <div class="sendbox"><button id="send" class="primary"><i data-pic="Mail"></i>Send cake</button></div>
+  </aside>
+ </div>
+</section>
+<footer><button id="share-site" hidden><i data-pic="Tiny"></i>Invite a friend to bake</button></footer>
+</main>
+<dialog id="dialog" aria-labelledby="heading"><div class="bar"><span id="heading"></span><button id="close" aria-label="Close">×</button></div><div id="body"></div></dialog>
+<div role="status" id="toast" hidden></div>
+<script>/*code*/</script>
+</body></html>

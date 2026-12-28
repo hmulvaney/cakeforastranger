@@ -1,0 +1,99 @@
+const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store',...headers}})
+const problem=(error,status=400)=>json({error},status)
+function safe(s){
+ if(typeof s!=='string'||/[\u0000-\u0009\u000b-\u001f\u202a-\u202e\u2066-\u2069]/.test(s))return false
+ const normal=s.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'')
+ return !/https?:|www\.|@|\w+\.[a-z]{2,}\b|\w+\s+dot\s+(com|org|net|io|me)\b|(?:\d[ .()+-]*){7}|\b(kys|nudes?|porn|kill yourself|fuck you|bitch|die idiot|sext|snapchat|telegram|whatsapp|dick pic|send pics|dm me)\b/i.test(normal)
+}
+const range=(n,max)=>Number.isInteger(n)&&n>=0&&n<max
+function valid(c){
+ return c&&range(c.flavor,8)&&(c.shape===undefined||range(c.shape,4))&&range(c.color,12)&&typeof c.trim==='boolean'&&safe(c.msg)&&c.msg.split('\n').length<=2&&c.msg.split('\n').every(s=>s.length<=16)&&Array.isArray(c.items)&&c.items.length<=64&&c.items.every(t=>Array.isArray(t)&&(t.length===3||t.length===4&&range(t[3],5))&&range(t[0],12)&&range(t[1],191)&&t[1]>=50&&range(t[2],154)&&t[2]>=58)
+}
+const minute=60000
+async function handle(req,env){
+ const url=new URL(req.url)
+ if(url.pathname==='/favicon.svg'||url.pathname==='/favicon.ico')return new Response(favicon,{headers:{'Content-Type':'image/svg+xml; charset=utf-8','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}})
+ if(url.pathname.startsWith('/fonts/')){
+ const name=url.pathname.slice(7)
+ if(name==='Caveat-OFL.txt')return new Response(caveatLicense,{headers:{'Content-Type':'text/plain; charset=utf-8'}})
+ if(!Object.hasOwn(fontFiles,name))return problem('Not found',404)
+ return new Response(Uint8Array.from(atob(fontFiles[name]),ch=>ch.charCodeAt(0)),{headers:{'Content-Type':name.endsWith('.ttf')?'font/ttf':'font/woff2','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}})
+ }
+ if(url.pathname==='/')return new Response(page,{headers:{'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'no-referrer','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Permissions-Policy':'geolocation=(), camera=(), microphone=()'}})
+ if(url.pathname!=='/bakery')return problem('Not found',404)
+ const signed=req.headers.get('oai-authenticated-user-id')
+ const key=req.headers.get('cookie')?.match(/(?:^|; )__Host-bakery=([a-f0-9-]{36})(?:;|$)/)?.[1]
+ const id=signed?'user:'+signed:'guest:'+(key||crypto.randomUUID())
+ const db=(sql,...args)=>env.DB.prepare(sql).bind(...args)
+ const now=Date.now(),expires=now+12*minute
+ if(req.method==='GET'){
+ const mine=await db(`SELECT id,win,origin,sender_place,note,cake,thanked,kind,owner=? AS mine FROM orders
+ WHERE hidden=0 AND (owner=? OR baker=?) ORDER BY coalesce(sent_at,created) DESC LIMIT 100`,id,id,id).all()
+ const gift=await db("SELECT 1 AS available FROM orders WHERE kind='gift' AND owner='' AND hidden=0 AND baker<>? LIMIT 1",id).first()
+ const waiting=await db("SELECT 1 AS open FROM orders WHERE owner<>? AND hidden=0 AND baker IS NULL AND (held_by IS NULL OR hold_until<=?) LIMIT 1",id,now).first()
+ return json({mine:mine.results,gift:!!gift,waiting:!!waiting},200,signed||key?{}:{'Set-Cookie':'__Host-bakery='+id.slice(6)+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000'})
+ }
+ if(req.method!=='POST'||req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json'||(!key&&!signed))return problem('Reload the bakery to reconnect.',403)
+ if(Number(req.headers.get('content-length')||0)>6000)return problem('Too large',413)
+ const raw=await req.text()
+ if(raw.length>5000)return problem('Too large',413)
+ let body;try{body=JSON.parse(raw)}catch{return problem('Invalid request')}
+ const {action,win='',place='',note='',cake,id:ticket=''}=body||{}
+ if(typeof ticket!=='string'||!validPlace(place)||typeof win!=='string'||typeof note!=='string')return problem('Check your details and try again.')
+ const bucket=Math.floor(now/minute)
+ const {hits}=await db('INSERT INTO limits(actor,bucket) VALUES(?,?) ON CONFLICT(actor,bucket) DO UPDATE SET hits=hits+1 RETURNING hits',id,bucket).first()
+ if(hits>36)return problem('Slow down a little. Try again in a minute.',429)
+ if(Math.random()<.025)await db('DELETE FROM limits WHERE bucket<?',bucket-3).run()
+ if(action==='match'){
+ // Only one player can hold a particular prompt. Returning to an active round restores it.
+ const existing=!ticket&&await db('UPDATE orders SET hold_until=? WHERE id=(SELECT id FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL LIMIT 1) RETURNING id,win,origin',expires,id,now).first()
+ if(existing)return json({match:existing})
+ const [release,match]=await env.DB.batch([
+ db('UPDATE orders SET held_by=NULL,hold_until=NULL WHERE held_by=? AND id=?',id,ticket),
+ db(`UPDATE orders SET held_by=?,hold_until=? WHERE id=(
+ SELECT id FROM orders WHERE hidden=0 AND baker IS NULL AND owner<>? AND id<>? AND (held_by IS NULL OR hold_until<=?)
+ AND NOT EXISTS (SELECT 1 FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL)
+ ORDER BY random() LIMIT 1) RETURNING id,win,origin`,id,expires,id,ticket,now,id,now)])
+ return json({match:match.results[0]||null})
+ }
+ if(action==='renew'){
+ const renewed=await db('UPDATE orders SET hold_until=? WHERE id=? AND held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL',expires,ticket,id,now).run()
+ return json({renewed:!!renewed.meta.changes})
+ }
+ if(action==='claim'){
+ const gift=await db(`UPDATE orders SET owner=?,sent_at=? WHERE id=(SELECT id FROM orders WHERE kind='gift' AND owner='' AND hidden=0 AND baker<>? ORDER BY random() LIMIT 1)
+ RETURNING id,win,cake,note,sender_place,kind,thanked`,id,now,id).first()
+ return gift?json({gift:{...gift,mine:1}}):problem('That cake was just opened. Try again later.',409)
+ }
+ if(action==='share'||action==='send'){
+ if(!safe(win)||win.length>70||(action==='share'&&!win.trim()))return problem('Share a kind win under 71 characters, without links or contact details.')
+ const statements=[],delivery=crypto.randomUUID()
+ if(action==='send'){
+ if(!valid(cake)||!safe(note)||note.length>160)return problem('Check your icing and note. Be kind and leave out contact details and links.')
+ const {flavor,trim,msg,color,items}=cake
+ const design=JSON.stringify({flavor,trim,msg,color,items,...(cake.shape===undefined?{}:{shape:cake.shape})})
+ if(ticket)statements.push(db(`UPDATE orders SET delivery=?,baker=?,cake=?,note=?,sender_place=?,sent_at=?,held_by=NULL,hold_until=NULL
+ WHERE id=? AND owner<>? AND held_by=? AND hold_until>? AND baker IS NULL AND hidden=0`,delivery,id,design,note.trim(),place,now,ticket,id,id,now))
+ else statements.push(db(`INSERT INTO orders(id,owner,win,created,baker,cake,kind,note,sender_place,sent_at,delivery)
+ SELECT ?,'','A little cake, just because!',?,?,?,'gift',?,?,?,? WHERE
+ (SELECT COUNT(*) FROM orders WHERE baker=? AND kind='gift' AND owner='' AND hidden=0)<10`,
+ crypto.randomUUID(),now,id,design,note.trim(),place,now,delivery,id))
+ }
+ if(win.trim()){
+ statements.push(db(`INSERT INTO orders(id,owner,win,created,origin) SELECT ?,?,?,?,? WHERE
+ ${action==='send'?'EXISTS (SELECT 1 FROM orders WHERE delivery=?) AND ':''}(SELECT count(*) FROM orders WHERE owner=? AND hidden=0 AND baker IS NULL)<5`,
+ crypto.randomUUID(),id,win.trim().replace(/\s+/g,' '),now,place,...(action==='send'?[delivery]:[]),id))
+ }
+ const results=await env.DB.batch(statements)
+ if(!results[0].meta.changes)return action==='share'?problem('You already have five wins waiting. Check My cakes.',429):problem(ticket?'That win is no longer available. Save your cake or try another stranger.':'Ten of your cakes are still waiting. Come back after someone opens one.',409)
+ return json({ok:true,shared:!!win.trim()&&!!results.at(-1).meta.changes})
+ }
+ let q
+ if(action==='thank')q=db('UPDATE orders SET thanked=1 WHERE id=? AND owner=? AND baker IS NOT NULL AND hidden=0',ticket,id)
+ else if(action==='remove')q=db('UPDATE orders SET hidden=1 WHERE id=? AND owner=? AND baker IS NULL',ticket,id)
+ else if(action==='report')q=db('UPDATE orders SET hidden=2 WHERE id=? AND (owner=? OR (baker IS NULL AND held_by=? AND hold_until>?)) AND hidden=0',ticket,id,id,now)
+ else return problem('Unknown action.')
+ const r=await q.run()
+ return r.meta.changes?json({ok:true}):problem('That win is no longer available.',409)
+}
+export default {async fetch(req,env){try{return await handle(req,env)}catch{return problem('The bakery is taking a break. Try again shortly.',503)}}}

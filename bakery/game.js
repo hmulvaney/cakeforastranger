@@ -1,0 +1,143 @@
+const $=id=>document.getElementById(id)
+const node=(tag,classes='',text='')=>Object.assign(document.createElement(tag),{className:classes,textContent:text})
+function button(text,action,classes=''){const b=node('button',classes,text);b.onclick=action;return b}
+function pic(b,name,n=30){b.prepend(icon(name,n));return b}
+const store={get(k,f){try{return JSON.parse(localStorage.getItem('bakery:'+k))??f}catch{return f}},set(k,v){try{localStorage.setItem('bakery:'+k,JSON.stringify(v))}catch{}}}
+let sound=store.get('sound',true),audioCtx
+function beep(f=620,d=.08){
+ if(!sound)return
+ try{const a=audioCtx??=new AudioContext(),osc=a.createOscillator(),gain=a.createGain()
+ osc.type='triangle';osc.frequency.value=f;osc.frequency.exponentialRampToValueAtTime(f*1.6,a.currentTime+d)
+ gain.gain.value=.05;gain.gain.exponentialRampToValueAtTime(.001,a.currentTime+d)
+ osc.connect(gain).connect(a.destination);osc.start();osc.stop(a.currentTime+d)}catch{}
+}
+function volume(){$('audio').replaceChildren(icon(sound?'Sound':'Mute'));$('audio').title=sound?'Mute sounds':'Turn on sounds';$('audio').setAttribute('aria-label',$('audio').title)}
+$('audio').onclick=()=>{sound=!sound;store.set('sound',sound);volume();beep()}
+const examples=['i ran my first mile without stopping!','my barista finally asked if i wanted my usual','i went to the movies alone for the first time','i kept my plant alive for a whole year!','i finally folded the laundry on my chair','i got my dream job today!!','i made a new friend in a new city','i passed my driving test on my third try!','i sent the email i was scared to send']
+let current={win:'Finding a stranger…',loading:true},ex=0,d=initial(),stack=[],ahead=[],tab=1,pick=0,dirty=false,lastEdit=Date.now()
+function showWin(){
+ $('win').classList.toggle('long',current.win.length>44)
+ $('who').textContent=current.done?'Finished cake':current.loading?'The bakery':current.expired?'This win is no longer available':current.gift?'For the next stranger':current.custom?'A win to celebrate':current.id||current.ticket?'From '+placeText(current.origin):'Practice round'
+ $('win').textContent=current.gift||current.loading?current.win:'“'+current.win+'”'
+ $('send').lastChild.textContent=current.expired?'Save cake':current.id||current.gift?'Send cake':'Finish cake'
+ $('send').disabled=$('next').disabled=!!current.loading
+}
+function paintAll(){
+ applyTheme(d.flavor);render($('cake'),d);$('undo').disabled=!stack.length;$('redo').disabled=!ahead.length
+}
+function change(p){
+ if(current.done){current={win:current.win,custom:true};showWin()}
+ stack.push(d);if(stack.length>80)stack.shift();ahead=[];d={...d,...p};dirty=true;lastEdit=Date.now();saveDraft();paintAll()
+}
+function historyStep(a,b){
+ if(a.length){leaveEdit();b.push(d);d=a.pop();dirty=true;lastEdit=Date.now();saveDraft();beep(330);paintAll();tray()}
+}
+$('undo').onclick=()=>historyStep(stack,ahead)
+$('redo').onclick=()=>historyStep(ahead,stack)
+$('clear').onclick=()=>{leaveEdit();beep(370);change({items:[],msg:'',trim:false});tray()}
+const pressed=(b,v)=>b.setAttribute('aria-pressed',String(v))
+const named=(b,t)=>{b.title=t;b.setAttribute('aria-label',t);return b}
+function tray(){
+ const area=$('tray');area.replaceChildren()
+ document.querySelectorAll('nav button').forEach((b,i)=>{pressed(b,tab===i);b.onclick=()=>{leaveEdit();beep();tab=i;tray()}})
+ const hint=node('div','hint'),tiles=node('div','tiles')
+ if(tab===1){
+  if(selected>=0&&!swapping)return editPanel(area)
+  toppings.forEach((name,i)=>{
+   const b=named(pic(button('',()=>{
+    beep(490)
+    if(swapping){
+     const [,x,y,...rest]=d.items[selected]
+     if(i!==d.items[selected][0])updateItem([i,x,y,...rest])
+     swapping=false
+    }else pick=i
+    tray()
+   }),name),name)
+   pressed(b,(swapping?d.items[selected][0]:pick)===i);tiles.append(b)
+  })
+  area.append(tiles)
+  if(swapping){
+   hint.append(node('span','','Choose a replacement'),button('Cancel',()=>{swapping=false;tray()}))
+  }else if(d.items.length){
+   hint.append(node('span','','Tap to edit or drag to move.'),button('Edit',()=>editAt(d.items.length-1)))
+  }else hint.textContent='Pick a topping, then tap the cake!'
+  area.append(hint)
+ }else if(!tab){
+  tiles.classList.add('frost')
+  flavors.forEach(([name,,color],i)=>{
+   const b=named(button('',()=>{if(d.flavor===i)return;beep();change({flavor:i});tray()}),name)
+   const s=node('span','swatch');s.style.background=color;b.append(s);pressed(b,d.flavor===i);tiles.append(b)
+  })
+  let trim=pic(button(d.trim?'Remove cream border':'Add cream border',()=>{beep();change({trim:!d.trim});tray()}),'Cream',24);trim.id='trim'
+  hint.textContent=flavors[d.flavor][0]+' frosting'
+  area.append(tiles,hint,trim)
+ }else if(tab===3){
+  tiles.classList.add('shapes')
+  shapeNames.forEach((name,i)=>{
+   const b=named(button(name,()=>{if((d.shape??0)===i)return;beep();change({shape:i,items:d.items.map(item=>fitTopping(item,i))});tray()}),name)
+   b.prepend(shapeIcon(i,d.flavor));pressed(b,(d.shape??0)===i);tiles.append(b)
+  })
+  area.append(tiles)
+ }else{
+  const l=node('label','','Write in icing'),input=node('textarea')
+  l.htmlFor=input.id='words';input.rows=2;input.placeholder='you did it!';input.value=d.msg;input.maxLength=33;input.onfocus=()=>{if(input.value==='yay!')input.select()}
+  input.oninput=()=>{let v=input.value.split('\n').slice(0,2).map(x=>x.slice(0,16)).join('\n');if(v!==input.value)input.value=v;change({msg:v})}
+  const colors=node('div','colors')
+  inks.forEach((c,i)=>{
+   let b=named(button('',()=>{beep();change({color:i});tray()}),inkNames[i]);b.style.background=c;pressed(b,d.color===i);colors.append(b)
+  })
+  const selected=node('div','',inkNames[d.color]+' icing');selected.id='icing-color';area.append(l,input,colors,selected)
+ }
+}
+title($('logo'));volume();document.querySelectorAll('[data-pic]').forEach(el=>pic(el,el.dataset.pic))
+showWin();paintAll();tray()
+if(document.fonts?.load)document.fonts.load('700 24px "Cake Handwriting"').then(()=>paintAll()).catch(()=>{})
+let toastTime
+function toast(t){
+ $('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTime);toastTime=setTimeout(()=>$('toast').hidden=true,2300)
+}
+const cake=$('cake'),cursor=$('mouse')
+let pos=[120,86]
+function coords(e){
+ let b=cake.getBoundingClientRect();return [Math.round((e.clientX-b.left)*240/b.width),Math.round((e.clientY-b.top)*200/b.height)]
+}
+function inside([x,y]){
+ return shapeInside(d.shape??0,x,y)
+}
+function hover(p){
+ pos=p
+ const hit=hitTopping(p)
+ cake.style.cursor=hit>=0?'grab':selected>=0?'move':'crosshair'
+ cursor.hidden=selected>=0||tab!==1||hit>=0||!inside(p)
+ if(!cursor.hidden){
+  if(cursor.dataset.pick!==String(pick)){previewTopping([pick,...p]);cursor.dataset.pick=String(pick)}
+  centerAt(cursor,...p)
+ }
+}
+function addTopping(p){
+ if(tab!==1){tab=1;tray()}
+ if(!inside(p))return toast('Tap on the frosting to add a topping.')
+ if(d.items.length>=64)return toast('Delete a topping to make room.')
+ cursor.hidden=true;change({items:[...d.items,[pick,...p]]});if(d.items.length===1)tray();beep(420+pick*27)
+ const flash=node('span','glint','✦')
+ Object.assign(flash.style,{left:p[0]/2.4+'%',top:(p[1]/2-6)+'%',color:'#fff093',fontSize:'30px'})
+ $('scene').append(flash);setTimeout(()=>flash.remove(),320)
+}
+bindEditor()
+function keepsake(win,design,place=''){
+ let c=canvas(960,800);render(c,design);let ctx=c.getContext('2d')
+ ctx.fillStyle=ink;ctx.fillRect(61,36,838,148);ctx.fillStyle='#fffcf2';ctx.fillRect(67,42,826,132)
+ ctx.fillStyle=wine;ctx.textAlign='center';ctx.font='bold 25px OpenAI Sans, Arial, sans-serif';ctx.fillText('♥   A little win   ♥',480,80)
+ ctx.fillStyle=ink;ctx.font='bold 34px OpenAI Sans, Arial, sans-serif'
+ let rows=[win];if(ctx.measureText(win).width>750){
+ let n=Math.floor(win.length/2),m=win.lastIndexOf(' ',n),a=win.indexOf(' ',n)
+ if(a!==-1&&a-n<n-m)m=a
+ if(m<0||Math.abs(m-n)>10)m=n
+ rows=[win.slice(0,m),win.slice(m).trim()]}
+ rows.forEach((s,i)=>ctx.fillText(s,480,rows.length===1?139:120+38*i,770))
+ ctx.font='bold 21px OpenAI Sans, Arial, sans-serif';ctx.fillText(place?'Baked in '+placeText(place)+'  ♥  A Cake for a Stranger':'A Cake for a Stranger',480,785,820)
+ c.className='card';c.setAttribute('aria-label','A cake celebrating '+win);return c
+}
+function download(c){
+ const a=node('a');a.download='a-little-win.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove()
+}

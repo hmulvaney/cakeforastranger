@@ -1,0 +1,299 @@
+const offline=false
+const dlg=$('dialog'),bodyEl=$('body')
+const close=()=>dlg.close()
+$('close').onclick=close
+function modal(title,...children){
+ $('heading').textContent=title;bodyEl.replaceChildren(...children)
+ if(!dlg.open)dlg.showModal()
+ dlg.scrollTop=0;beep(560)
+}
+const p=t=>node('p','',t),small=t=>node('small','',t)
+const action=(t,f)=>button(t,f,'primary')
+const names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null
+const placeText=v=>!v?'a stranger':v.startsWith('US-')?v.slice(3)+', U.S.':v==='US'?'United States':names?.of(v)||v
+let place=store.get('place','')
+if(!validPlace(place))place=''
+function locationPicker(){
+ const wrap=node('label','place','From (optional)'),select=node('select')
+ function option(group,value,text){
+ const o=node('option','',text);o.value=value;o.selected=value===place;group.append(o)
+ }
+ option(select,'','Keep location private')
+ const us=node('optgroup');us.label='United States'
+ option(us,'US','United States')
+ states.forEach(st=>option(us,'US-'+st,st+', U.S.'))
+ const world=node('optgroup');world.label='Other countries and regions'
+ countries.filter(k=>k!=='US').sort((a,b)=>placeText(a).localeCompare(placeText(b))).forEach(k=>option(world,k,placeText(k)))
+ select.append(us,world)
+ select.onchange=()=>{place=select.value;store.set('place',place)}
+ wrap.append(select);return wrap
+}
+function field(label,placeholder,n,value=''){
+ const wrap=node('label','field',label),input=node('textarea')
+ input.maxLength=n;input.rows=2;input.placeholder=placeholder;input.value=value
+ wrap.append(input);return [wrap,input]
+}
+let mail=[],scrap=store.get('cakes',[]),hasGift=false,seen=store.get('seen',[]),offlineError='',noteDraft='',winDraft=''
+let pendingRequest=false,waiting=false
+const eventKey=m=>m.mine&&m.cake?'cake:'+m.id:m.thanked&&!m.mine?'slice:'+m.id:''
+const fresh=m=>!!eventKey(m)&&!seen.includes(eventKey(m))
+function badge(){
+ $('mail').querySelector('b').hidden=!hasGift&&!mail.some(fresh)
+ const arrival=mail.find(m=>fresh(m)&&m.mine)
+ $('arrived').hidden=!(arrival||hasGift)
+ $('arrived').textContent=arrival?'A cake arrived for you!':hasGift?'Open a surprise cake':''
+ $('arrived').onclick=arrival?()=>view(arrival):openGift
+}
+async function api(payload){
+ if(offline)throw Error('The downloadable bakery works offline.')
+ const r=await fetch('/bakery',{signal:AbortSignal.timeout(15000),...payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'}})
+ if(!r.headers.get('content-type')?.includes('application/json'))throw Error('The bakery is unavailable. Please try again.')
+ const res=await r.json()
+ if(!r.ok)throw Error(res.error)
+ return res
+}
+async function check(){
+ if(offline)return
+ try{
+ const r=await api()
+ mail=r.mine;hasGift=r.gift;waiting=r.waiting;offlineError='';badge()
+ }catch(e){offlineError=e.message}
+}
+async function request(btn,payload,success){
+ if(pendingRequest)return
+ pendingRequest=true;btn.disabled=true;$('close').disabled=true
+ const err=small('');err.role='alert';btn.after(err);bodyEl.inert=true
+ try{const result=await api(payload);await check();success(result)}
+ catch(e){err.textContent=e.message;btn.disabled=false}
+ finally{bodyEl.inert=false;pendingRequest=false;$('close').disabled=false}
+}
+dlg.oncancel=e=>{if(pendingRequest)e.preventDefault()}
+// Store a single unfinished cake on this device, never the private note or a submitted win.
+const draftKey=w=>w.id?'win:'+w.id:w.gift?'gift':'practice:'+w.win
+function saveDraft(){
+ if(!current.loading&&!current.done&&dirty)store.set('draft',{key:draftKey(current),win:current.win,design:d})
+}
+function reset(win,recover=false){
+ leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab=1;pick=0;noteDraft='';lastEdit=Date.now()
+ const stored=recover?store.get('draft',null):null
+ store.set('draft',null)
+ if(stored){
+  try{
+   const {design}=decodeTicket(encodeTicket(stored.win,stored.design))
+   if(!design)throw Error()
+   if(stored.key===draftKey(win)){d=design;dirty=true;saveDraft();toast('Your unfinished cake is back!')}
+   else{saveLocal({win:stored.win},design);toast('Your previous cake is saved in My cakes.')}
+  }catch{}
+ }
+ showWin();paintAll();tray();close()
+}
+async function next(ticket=current.id||'',recover=false){
+ if(offline){reset({win:examples[ex=(ex+1)%examples.length]});return}
+ current={loading:true,win:'Finding a stranger…'};showWin();close();$('studio').inert=true
+ try{
+ const r=await api({action:'match',id:ticket})
+ reset(r.match||{gift:true,win:'A little cake, just because!'},recover)
+ }catch(e){
+ reset({win:examples[0]},recover);toast('Connection lost. Practice here or tap shuffle to reconnect.')
+ }
+}
+async function start(){
+ if(offline){
+ $('ask').textContent='Offline bakery';$('share').textContent='Make a win or open a code'
+ reset({win:examples[0]},true);return
+ }
+ $('studio').inert=true
+ await check()
+ if(offlineError){reset({win:examples[0]},true);toast('Offline. Tap shuffle to reconnect.');return}
+ await next('',true)
+}
+function changeWin(){
+ if(!dirty&&!current.id){beep();next();return}
+ const choices=[p(dirty?'Your current decorations will be cleared.':'Ready to bake for someone else?'),action('Another stranger',()=>next()),button('Keep decorating',close,'link')]
+ if(current.id&&!current.expired){
+ const flag=button('Report win',()=>request(flag,{action:'report',id:current.id},()=>next()),'link')
+ choices.push(flag)
+ }
+ modal('Switch wins?',...choices)
+}
+$('next').onclick=changeWin
+function share(){
+ const [wrap,input]=field('Your little win','i finally went to a movie alone!',70,winDraft)
+ const submit=action(offline?'Make a win code':'Share my win',()=>{
+ const win=input.value.trim().replace(/\s+/g,' ')
+ if(!win)return
+ if(offline){ticket(win);return}
+ request(submit,{action:'share',win,place},()=>{
+ winDraft=''
+ modal('Your win is in line!',p('A random stranger can bake for you now. Look in My cakes when you come back.'),action('Keep baking',close))
+ })
+ })
+ submit.disabled=!input.value.trim();input.oninput=()=>{winDraft=input.value;submit.disabled=!input.value.trim()}
+ const parts=[wrap,locationPicker(),small(offline?'Send your code to another player with this game. Live matching needs the hosted bakery.':'A stranger will see your win and the location you choose.'),submit]
+ if(offline){
+ parts.push(button('Open a code',openTicket,'link'),button('Bake for this win',()=>{if(input.value.trim())reset({win:input.value.trim(),custom:true});else input.focus()},'link'))
+ }
+ modal(offline?'Trade with a friend':'What are we celebrating?',...parts)
+ input.focus()
+}
+$('share').onclick=share
+function saveLocal(w,design,note='',sender_place=''){
+ const c={win:w.win,cake:JSON.stringify(design),note,sender_place,local:true}
+ scrap=[c,...scrap.filter(x=>x.cake!==c.cake||x.win!==c.win)].slice(0,30);store.set('cakes',scrap)
+}
+function confetti(){
+ const shower=node('div','shower');bodyEl.append(shower)
+ for(let i=0;i<24;i++){
+ const a=node('span','confetti');a.style.left=Math.random()*100+'%';a.style.background=['#ffd155','#ff6c9f','#91ccee','#a08cfd'][i%4]
+ shower.append(a)
+ if(a.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)a.animate([{transform:'translateY(-5px)'},{transform:'translateY(500px) rotate(420deg)',opacity:0}],{duration:1100+Math.random()*700,fill:'forwards'})
+ else a.remove()
+ }
+}
+function finished(result={}){
+ const design=d,win=current.win,card=keepsake(win,design,place),gift=current.gift,live=!!((current.id&&!current.expired)||gift),note=noteDraft.trim()
+ if(!live)saveLocal(current,d,note,place)
+ let message=gift?'The next stranger who opens your cake will see your note.':live?'Your cake and note are waiting in their collection.':'Your cake is saved on this device.'
+ if(result.shared){message+=' Your win is in line for another baker.';winDraft=''}
+ else if(live&&winDraft.trim())message+=' Your win wasn’t added because you already have five waiting.'
+ const parts=[small(message),action(offline?'Bake another':'Bake for another stranger',()=>next()),button('Save image',()=>download(card),'link')]
+ if(offline)parts.splice(1,0,button('Get cake code',()=>ticket(win,design,note,place)))
+ if(live&&!result.shared)parts.push(button('Share my own win',share,'link'))
+ dirty=false;store.set('draft',null);current={win,done:true};showWin();$('send').lastChild.textContent=offline?'Bake another':'Bake for another'
+ modal(gift?'Cake boxed up!':live?'Cake delivered!':'Cake complete!',...parts)
+ confetti()
+}
+$('send').onclick=()=>{
+ if(current.done){next();return}
+ const live=(current.id&&!current.expired)||current.gift;lastEdit=Date.now()
+ const card=keepsake(current.win,d);card.classList.add('mini')
+ const [noteWrap,note]=field('Tuck in a note (optional)','i hope you do it again tomorrow ♡',160,noteDraft)
+ note.oninput=()=>{noteDraft=note.value;lastEdit=Date.now()}
+ const [ownWrap,own]=field('Want a cake back? Leave a win.','i ran my first mile!',70,winDraft)
+ own.oninput=()=>{winDraft=own.value;lastEdit=Date.now()}
+ const send=action(live?'Send to a stranger':'Save cake',()=>{
+ if(!live){finished();return}
+ request(send,{action:'send',id:current.id||'',cake:d,place,note:noteDraft.trim(),win:winDraft.trim()},finished)
+ })
+ const parts=[card,noteWrap,locationPicker()]
+ if(live)parts.push(ownWrap)
+ if(!live)parts.push(small(offline?'Offline edition. Save this cake and share its code.':'Save this cake on this device.'))
+ parts.push(send,button('Keep decorating',close,'link'),button('Save image',()=>download(card),'link'))
+ modal(live?'Ready to send?':'Box up your cake',...parts)
+}
+function view(m){
+ if(!m.cake){
+ const cancel=button('Withdraw win',()=>request(cancel,{action:'remove',id:m.id},mailbox),'link')
+ modal('Waiting for a baker',p(m.win),small('Your cake will appear here when it’s ready.'),cancel);return
+ }
+ if(fresh(m)){seen=[eventKey(m),...seen].slice(0,250);store.set('seen',seen);badge()}
+ const design=JSON.parse(m.cake),c=keepsake(m.win,design,m.sender_place),parts=[c]
+ if(m.sender_place)parts.push(small('Baked in '+placeText(m.sender_place)))
+ if(m.note)parts.push(node('p','letter',m.note))
+ if(offline)parts.push(button('Get cake code',()=>ticket(m.win,design,m.note,m.sender_place)))
+ if(m.mine&&!m.thanked){
+ const thank=action('Send a thank-you slice',()=>request(thank,{action:'thank',id:m.id},()=>view({...m,thanked:1})));parts.push(thank)
+ }
+ if(m.thanked){let n=canvas(22,22);use(n);slice(2,2);n.style.cssText='margin:auto;width:58px';parts.push(n,small(m.mine?'You sent a thank-you slice!':'Your stranger sent a slice back!'))}
+ parts.push(button('Save image',()=>download(c)))
+ if(m.mine){
+ const flag=button('Report and hide cake',()=>request(flag,{action:'report',id:m.id},mailbox),'link');parts.push(flag)
+ }
+ parts.push(button('Back to My cakes',mailbox,'link'))
+ modal(m.local?'Saved cake':m.mine?'A cake for you!':'Sent cake',...parts)
+}
+function openGift(){
+ const open=action('Unwrap cake',()=>request(open,{action:'claim'},r=>{view(r.gift);confetti()}))
+ modal('A surprise for you!',pic(node('i'),'Gift',100),p('A stranger decorated this cake for whoever opens it first.'),open)
+}
+async function mailbox(){
+ modal('My cakes',p('Opening the cake box…'))
+ await check()
+ if(!dlg.open||$('heading').textContent!=='My cakes')return
+ const parts=[]
+ if(offline)parts.push(small('Offline edition · Saved on this device.'),button('Open a code',openTicket))
+ else if(offlineError)parts.push(small(offlineError))
+ if(hasGift)parts.push(action('Open a surprise cake',openGift))
+ if(!mail.length&&!scrap.length)parts.push(p('Your cake box is empty.'),small(offline?'Finish a cake to save it here.':'Share a little win. When someone bakes for you, open it here in this browser.'))
+ const row=(m,text)=>{
+ const b=button('',()=>view(m),'order'),s=node('span','',m.win)
+ s.prepend(small((fresh(m)?'New! · ':'')+text));pic(b,m.thanked?'Heart':m.cake?'Gift':'Mail',40);b.append(s);parts.push(b)
+ }
+ for(const m of mail.filter(m=>m.mine))row(m,m.cake?'From '+placeText(m.sender_place):'Waiting for a baker')
+ parts.push(action(offline?'Make a win code':'Share a win',share))
+ for(const m of mail.filter(m=>!m.mine))row(m,m.thanked?'A slice came back!':m.kind==='gift'?'Surprise cake':'Sent to '+placeText(m.origin))
+ if(scrap.length){parts.push(small('Saved on this device'));scrap.forEach(m=>row(m,'Saved cake'))}
+ modal('My cakes',...parts)
+}
+$('mail').onclick=mailbox
+$('help').onclick=()=>modal('How to play',p('Read a little win. Decorate the cake, pipe on a few words, then tuck a longer note in the box.'),p(offline?'Use a win code to bake for a friend. They can open your cake code under My cakes. This edition has no live queue.':'Bake for as many strangers as you like. If nobody is waiting, make a surprise cake for the next person.'),p(offline?'Practice cakes stay on this device.':'Share a win of your own to get a cake. Return to My cakes in this browser. You can send a slice back as thanks.'),small('Tap any topping to edit it. Drag it or tap a new spot to move it. Use shuffle to switch or report a win.'),action('Let’s bake!',close))
+start()
+if(!offline){
+ $('share-site').hidden=false
+ $('share-site').onclick=async()=>{
+  const url=location.origin+'/'
+  try{if(navigator.share){await navigator.share({title:'A Cake for a Stranger',text:'Bake a little cake for a stranger!',url});return}}catch(e){if(e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);toast('Bakery link copied!')}catch{
+   const link=node('input');link.value=url;link.readOnly=true;link.setAttribute('aria-label','Bakery link')
+   modal('Invite a friend',p('Copy this link and send it to someone.'),link,button('Close',close,'link'));link.focus();link.select()
+  }
+ }
+ let polling=false
+ setInterval(async()=>{
+  if(document.hidden||pendingRequest||polling||current.loading)return
+  polling=true
+  try{
+   await check()
+   const ticket=current.id
+   if(ticket&&!pendingRequest&&!current.expired&&Date.now()-lastEdit<3*60000){
+    const r=await api({action:'renew',id:ticket})
+    if(current.id===ticket&&!pendingRequest&&!r.renewed){current.expired=true;showWin();if(dlg.open&&$('heading').textContent==='Ready to send?')$('send').onclick();toast('This win has moved on. You can still save your cake.')}
+   }
+   if(current.gift&&!dirty&&!dlg.open&&waiting)await next('')
+  }catch{}finally{polling=false}
+ },30000)
+}
+
+function encodeTicket(win,c,note="",origin=""){
+ const json=JSON.stringify([win,c?[c.flavor,c.trim,c.msg,c.color,c.items.flatMap(t=>t.slice(0,3)),...(c.items.some(t=>t.length===4)?[c.shape??0,c.items.map(t=>t[3]??2)]:c.shape===undefined?[]:[c.shape])]:null,note,origin])
+ return 'CAKE1-'+btoa(Array.from(new TextEncoder().encode(json),n=>String.fromCharCode(n)).join(''))
+}
+function decodeTicket(text){
+ const s=text.trim()
+ if(!s.startsWith('CAKE1-')||s.length>3000)throw Error()
+ const [win,a,note="",origin=""]=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.slice(6)),x=>x.charCodeAt(0))))
+ if(typeof win!=='string'||!win.trim()||win.length>70)throw Error()
+ if(!validPlace(origin)||typeof note!=='string'||note.length>160)throw Error();if(!a)return {win,ticket:true,origin}
+ const [flavor,trim,msg,color,flat,shape,sizes]=a
+ if(shape!==undefined&&(!Number.isInteger(shape)||!shapeNames[shape]))throw Error()
+ if(!Number.isInteger(flavor)||!flavors[flavor]||!Number.isInteger(color)||!inks[color]||typeof trim!=='boolean'||typeof msg!=='string'||msg.length>33||msg.split('\n').length>2||!Array.isArray(flat)||flat.length>192||flat.length%3||!flat.every(Number.isInteger))throw Error()
+ if(sizes!==undefined&&(!Array.isArray(sizes)||sizes.length!==flat.length/3||!sizes.every(n=>Number.isInteger(n)&&n>=0&&n<=4)))throw Error()
+ const items=[]
+ for(let k=0;k<flat.length;k+=3){
+ const [i,x,y]=flat.slice(k,k+3)
+ if(!toppings[i]||x<50||x>190||y<58||y>153)throw Error()
+ const size=sizes?.[k/3]??2
+ items.push(size===2?[i,x,y]:[i,x,y,size])
+ }
+ return {win,note,origin,design:{flavor,trim,msg,color,items,...(shape===undefined?{}:{shape})}}
+}
+function ticket(win,design,note="",origin=place){
+ const box=node('textarea');box.readOnly=true;box.rows=3;box.value=encodeTicket(win,design,note,origin);box.setAttribute('aria-label','Bakery code')
+ const copy=action('Copy code',async()=>{
+ box.focus();box.select()
+ try{await navigator.clipboard.writeText(box.value);copy.textContent='Copied!'}catch{copy.textContent=document.execCommand?.('copy')?'Copied!':'Select and copy the code above'}
+ })
+ modal(design?'A cake to go':'Your bakery ticket',p(design?'Send this code to the person you baked for.':'Send this code to a friend so they can bake for your win.'),box,small('They can paste it into My cakes → Open a code in their copy of the game. Anyone with the code can read it.'),copy,button('Back to My cakes',mailbox,'link'))
+}
+function openTicket(){
+ const field=node('textarea');field.placeholder='CAKE1-…';field.rows=3;field.setAttribute('aria-label','Bakery code')
+ const info=small('Paste a win or cake code from another baker.')
+ modal('Open a code',field,info,action('Open',()=>{
+ let item
+ try{item=decodeTicket(field.value)}catch{info.textContent='That code looks incomplete. Copy everything starting with CAKE1-.';return}
+ if(item.design){saveLocal({win:item.win},item.design,item.note,item.origin);view(scrap[0])}
+ else modal('A win to celebrate',p(item.win),small('From '+placeText(item.origin)),small('Starting a cake will clear your current decorations.'),action('Bake this cake',()=>reset(item)),button('Back to My cakes',mailbox,'link'))
+ }))
+ field.focus()
+}
+dlg.onclose=()=>{if(current.done&&!dlg.open)next('')}
