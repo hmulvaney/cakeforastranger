@@ -16,13 +16,15 @@
  <div class="bar"><span><i data-pic="Tiny"></i>Cake Studio</span><span class="lives" aria-hidden="true"><i data-pic="Tiny"></i><i data-pic="Tiny"></i><i data-pic="Tiny"></i></span></div>
  <div class="split">
   <div id="scene">
-    <canvas id="cake" width="960" height="800" tabindex="0" role="application" aria-label="Cake decorating area. Tap to place or edit. Use arrows and Enter to place, brackets to select, arrows to move, Delete to remove and Escape to finish."></canvas>
+    <div class="drawing">
+     <canvas id="cake" width="960" height="800" tabindex="0" role="application" aria-label="Cake decorating area. Tap to place or edit. Use arrows and Enter to place, brackets to select, arrows to move, Delete to remove and Escape to finish."></canvas>
+     <div id="mouse" hidden></div><div id="selection" aria-hidden="true" hidden></div>
+    </div>
     <div id="note">
       <i data-pic="Mail"></i><div><span id="who"></span><strong id="win" aria-live="polite"></strong></div>
       <button id="next" title="Another win" aria-label="Another win"><i data-pic="Reset"></i></button>
     </div>
     <span class="glint g1">✦</span><span class="glint g2">✦</span><span class="glint g3">✦</span>
-    <div id="mouse" hidden></div><div id="selection" aria-hidden="true" hidden></div>
     <div id="history"><button id="undo" title="Undo" aria-label="Undo"><i data-pic="Undo"></i></button><button id="redo" title="Redo" aria-label="Redo"><i data-pic="Redo"></i></button></div>
     <button id="clear" title="Start with a bare cake">Clear</button>
   </div>
