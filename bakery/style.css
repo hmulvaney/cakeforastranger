@@ -265,3 +265,17 @@ textarea,input,.field textarea,.place select{border-color:var(--stroke)}
  nav canvas{width:28px!important;height:28px!important}
  #send{min-height:46px}
 }
+
+/* Review the win in readable text, keeping the full card for downloads. */
+.cake-review{display:grid;grid-template-columns:38% minmax(0,1fr);align-items:center;gap:13px;text-align:left;margin-bottom:15px}
+.cake-review canvas{width:100%;border-radius:10px;outline:2px solid var(--ink);outline-offset:-2px}
+.cake-review small{margin:0 0 4px;color:var(--deep);font-size:13px}
+.cake-review strong{display:block;line-height:1.25}
+.review-links{display:flex;justify-content:space-evenly;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+#body .review-links button.link{margin:0!important;min-height:38px;font-size:14px}
+#body:has(.cake-review){padding-bottom:12px}
+@media(max-width:390px){
+ #body:has(.cake-review){padding-inline:14px}
+ .cake-review{gap:10px;font-size:15px}
+ #body .review-links button.link{font-size:13px}
+}

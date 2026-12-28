@@ -21,7 +21,7 @@ const placeText=v=>!v?'a stranger':v.startsWith('US-')?v.slice(3)+', U.S.':v==='
 let place=store.get('place','')
 if(!validPlace(place))place=''
 function locationPicker(){
- const wrap=node('label','place','From (optional)'),select=node('select')
+ const wrap=node('label','place','Location (optional)'),select=node('select')
  function option(group,value,text){
  const o=node('option','',text);o.value=value;o.selected=value===place;group.append(o)
  }
@@ -160,7 +160,7 @@ function confetti(){
 function finished(result={}){
  const design=d,win=current.win,card=keepsake(win,design,place),gift=current.gift,live=!!((current.id&&!current.expired)||gift),note=noteDraft.trim()
  if(!live)saveLocal(current,d,note,place)
- let message=gift?'The next stranger who opens your cake will see your note.':live?'Your cake and note are waiting in their collection.':'Your cake is saved on this device.'
+ let message=gift?'Your cake is ready for the next stranger.':live?'Your cake is waiting in their collection.':'Your cake is saved on this device.'
  if(result.shared){message+=' Your win is in line for another baker.';winDraft=''}
  else if(live&&winDraft.trim())message+=' Your win wasn’t added because you already have five waiting.'
  const summary=node('div')
@@ -176,19 +176,26 @@ function finished(result={}){
 $('send').onclick=()=>{
  if(current.done){next();return}
  const live=(current.id&&!current.expired)||current.gift;lastEdit=Date.now()
- const card=keepsake(current.win,d);card.classList.add('mini')
- const [noteWrap,note]=field('Tuck in a note (optional)','i hope you do it again tomorrow ♡',160,noteDraft)
+ const review=node('div','cake-review'),picture=canvas(480,400)
+ render(picture,d)
+ picture.setAttribute('aria-hidden','true')
+ const caption=node('div')
+ caption.append(small(current.gift?'For the next stranger':live?'Celebrating':'Your cake'),node('strong','',current.win))
+ review.append(picture,caption)
+ const [noteWrap,note]=field('Add a note (optional)','so happy for you ♡',160,noteDraft)
  note.oninput=()=>{noteDraft=note.value;lastEdit=Date.now()}
- const [ownWrap,own]=field('Want a cake back? Leave a win.','i ran my first mile!',70,winDraft)
+ const [ownWrap,own]=field('Want a cake too? Share a win.','i ran my first mile!',70,winDraft)
  own.oninput=()=>{winDraft=own.value;lastEdit=Date.now()}
  const send=action(live?'Send to a stranger':'Save cake',()=>{
  if(!live){finished();return}
  request(send,{action:'send',id:current.id||'',cake:d,place,note:noteDraft.trim(),win:winDraft.trim()},finished)
  })
- const parts=[card,noteWrap,locationPicker()]
+ const parts=[review,noteWrap,locationPicker()]
  if(live)parts.push(ownWrap)
  if(!live)parts.push(small(offline?'Offline edition. Save this cake and share its code.':'Save this cake on this device.'))
- parts.push(send,button('Keep decorating',close,'link'),button('Save image',()=>download(card),'link'))
+ const links=node('div','review-links')
+ links.append(button('Keep decorating',close,'link'),button('Save image',()=>download(keepsake(current.win,d)),'link'))
+ parts.push(send,links)
  modal(live?'Ready to send?':'Box up your cake',...parts)
 }
 function view(m){
