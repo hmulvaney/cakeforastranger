@@ -180,6 +180,15 @@ test('all game controls initialize and work offline',async()=>{
  for(let i=0;i<4;i++){ $('tray').children[0].children[i].onclick();assert.equal(d.shape,i);assert.equal(d.items.length,12);assert.ok(d.items.every(([,x,y])=>shapeInside(i,x,y)));assert.equal(decodeTicket(encodeTicket('win',d)).design.shape,i) }
  $('undo').onclick();assert.equal(d.shape,2);$('redo').onclick();assert.equal(d.shape,3)
  let old={flavor:1,trim:false,msg:'hi',color:0,items:[]};assert.deepEqual(decodeTicket(encodeTicket('win',old)).design,old)
+ tabs[2].onclick()
+ const words=$('tray').children[1],undoCount=stack.length
+ words.value='so proud';words.oninput();words.value='so proud of you today';words.oninput()
+ assert.equal(words.value,'so proud of you'+String.fromCharCode(10)+'today')
+ assert.equal(stack.length,undoCount+1)
+ $('undo').onclick();assert.equal(d.msg,'');$('redo').onclick();assert.equal(d.msg,words.value)
+ assert.equal(icingLines('a'.repeat(15)+'🎂').split(String.fromCharCode(10))[1],'🎂')
+ assert.ok(icingLines('a'.repeat(42)).split(String.fromCharCode(10)).every(t=>t.length<=16))
+ assert.equal(icingLines('great'+String.fromCharCode(10)+'job!'),'great'+String.fromCharCode(10)+'job!')
  tabs[2].onclick();let input=$('tray').children[1];input.value='you did it';input.oninput();assert.equal(d.msg,input.value);assert.equal(inks.length,12);assert.equal(glaze.length,12);assert.equal($('tray').children[2].children.length,12);for(let i=0;i<12;i++){$('tray').children[2].children[i].onclick();assert.equal(d.color,i)}
  $('send').onclick();bodyEl.children[4].onclick();assert.equal(scrap.length,1)
  $('clear').onclick();assert.equal(d.items.length,0)

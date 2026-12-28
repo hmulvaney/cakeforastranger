@@ -25,19 +25,38 @@ function showWin(){
 function paintAll(){
  applyTheme(d.flavor);render($('cake'),d);$('undo').disabled=!stack.length;$('redo').disabled=!ahead.length
 }
-function change(p){
+let lastTyping=0
+function change(p,typing=false){
  if(current.done){current={win:current.win,custom:true};showWin()}
- stack.push(d);if(stack.length>80)stack.shift();ahead=[];d={...d,...p};dirty=true;lastEdit=Date.now();saveDraft();paintAll()
+ const now=Date.now()
+ if(!typing||!lastTyping||now-lastTyping>1200||ahead.length){
+  stack.push(d);if(stack.length>80)stack.shift()
+ }
+ lastTyping=typing?now:0
+ ahead=[];d={...d,...p};dirty=true;lastEdit=now;saveDraft();paintAll()
 }
 function historyStep(a,b){
- if(a.length){leaveEdit();b.push(d);d=a.pop();dirty=true;lastEdit=Date.now();saveDraft();beep(330);paintAll();tray()}
+ if(a.length){lastTyping=0;leaveEdit();b.push(d);d=a.pop();dirty=true;lastEdit=Date.now();saveDraft();beep(330);paintAll();tray()}
 }
 $('undo').onclick=()=>historyStep(stack,ahead)
 $('redo').onclick=()=>historyStep(ahead,stack)
 $('clear').onclick=()=>{leaveEdit();beep(370);change({items:[],msg:'',trim:false});tray()}
 const pressed=(b,v)=>b.setAttribute('aria-pressed',String(v))
 const named=(b,t)=>{b.title=t;b.setAttribute('aria-label',t);return b}
+// Keep the Worker’s two-line limit. Fit whole words when possible and
+// never cut a surrogate pair at the edge of a line.
+function icingLines(value){
+ const cut=str=>str.slice(0,16).replace(/[\uD800-\uDBFF]$/,'')
+ const lines=value.split('\n')
+ if(lines.length>1)return lines.slice(0,2).map(cut).join('\n')
+ if(value.length<=16)return value
+ const first=cut(value)
+ const space=value.lastIndexOf(' ',first.length)
+ if(space>0&&value.length-space-1<=16)return value.slice(0,space)+'\n'+cut(value.slice(space+1))
+ return first+'\n'+cut(value.slice(first.length))
+}
 function tray(){
+ lastTyping=0
  const area=$('tray');area.replaceChildren()
  document.querySelectorAll('nav button').forEach((b,i)=>{pressed(b,tab===i);b.onclick=()=>{leaveEdit();beep();tab=i;tray()}})
  const hint=node('div','hint'),tiles=node('div','tiles')
@@ -80,11 +99,29 @@ function tray(){
   area.append(tiles)
  }else{
   const l=node('label','','Write in icing'),input=node('textarea')
-  l.htmlFor=input.id='words';input.rows=2;input.placeholder='you did it!';input.value=d.msg;input.maxLength=33;input.onfocus=()=>{if(input.value==='yay!')input.select()}
-  input.oninput=()=>{let v=input.value.split('\n').slice(0,2).map(x=>x.slice(0,16)).join('\n');if(v!==input.value)input.value=v;change({msg:v})}
+  l.htmlFor=input.id='words';input.rows=2;input.placeholder='you did it!';input.value=d.msg
+  input.onblur=()=>{lastTyping=0}
+  input.oninput=e=>{
+   if(e?.isComposing)return
+   const raw=input.value,v=icingLines(raw)
+   if(v!==raw){
+    const caret=input.selectionStart??raw.length
+    input.value=v
+    const end=Math.max(0,Math.min(v.length,caret+Math.max(0,v.length-raw.length)))
+    input.setSelectionRange?.(end,end)
+    if(v.length<raw.length)toast('The icing is full.')
+   }
+   if(v!==d.msg)change({msg:v},true)
+  }
+  input.oncompositionend=()=>input.oninput()
   const colors=node('div','colors')
   inks.forEach((c,i)=>{
-   let b=named(button('',()=>{beep();change({color:i});tray()}),inkNames[i]);b.style.background=c;pressed(b,d.color===i);colors.append(b)
+   let b=named(button('',()=>{
+    if(d.color===i)return
+    beep();change({color:i})
+    Array.from(colors.children).forEach((el,j)=>pressed(el,i===j))
+    selected.textContent=inkNames[i]+' icing'
+   }),inkNames[i]);b.style.background=c;pressed(b,d.color===i);colors.append(b)
   })
   const selected=node('div','',inkNames[d.color]+' icing');selected.id='icing-color';area.append(l,input,colors,selected)
  }
