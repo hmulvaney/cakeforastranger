@@ -2,7 +2,14 @@ const offline=false
 const dlg=$('dialog'),bodyEl=$('body')
 const close=()=>dlg.close()
 $('close').onclick=close
+let cakeObserver
+function stopPreviews(){
+ cakeObserver?.disconnect()
+ cakeObserver=null
+}
+dlg.onclose=()=>{if(!dlg.open)stopPreviews()}
 function modal(title,...children){
+ stopPreviews()
  $('heading').textContent=title;bodyEl.replaceChildren(...children)
  if(!dlg.open)dlg.showModal()
  dlg.scrollTop=0;beep(560)
@@ -156,7 +163,10 @@ function finished(result={}){
  let message=gift?'The next stranger who opens your cake will see your note.':live?'Your cake and note are waiting in their collection.':'Your cake is saved on this device.'
  if(result.shared){message+=' Your win is in line for another baker.';winDraft=''}
  else if(live&&winDraft.trim())message+=' Your win wasn’t added because you already have five waiting.'
- const parts=[small(message),action(offline?'Bake another':'Bake for another stranger',()=>next()),button('Save image',()=>download(card),'link')]
+ const summary=node('div')
+ card.classList.add('mini')
+ summary.append(card,small(message))
+ const parts=[summary,action(offline?'Bake another':'Bake for another stranger',()=>next()),button('Save image',()=>download(card),'link')]
  if(offline)parts.splice(1,0,button('Get cake code',()=>ticket(win,design,note,place)))
  if(live&&!result.shared)parts.push(button('Share my own win',share,'link'))
  dirty=false;store.set('draft',null);current={win,done:true};showWin();$('send').lastChild.textContent=offline?'Bake another':'Bake for another'
@@ -206,6 +216,23 @@ function openGift(){
  const open=action('Unwrap cake',()=>request(open,{action:'claim'},r=>{view(r.gift);confetti()}))
  modal('A surprise for you!',pic(node('i'),'Gift',100),p('A stranger decorated this cake for whoever opens it first.'),open)
 }
+// Unopened cakes stay wrapped until their recipient has seen them.
+function cakePreview(m,pending){
+ if(!m.cake||m.mine&&fresh(m))return null
+ const thumb=canvas(196,150)
+ thumb.className='cake-thumb'
+ thumb.setAttribute('aria-hidden','true')
+ const draw=()=>{
+  try{
+   const scene=canvas(240,200)
+   render(scene,JSON.parse(m.cake))
+   thumb.getContext('2d').drawImage(scene,22,39,196,150,0,0,196,150)
+  }catch{thumb.replaceWith(icon('Gift',40))}
+ }
+ if(typeof IntersectionObserver==='function')pending.set(thumb,draw)
+ else draw()
+ return thumb
+}
 async function mailbox(){
  modal('My cakes',p('Opening the cake box…'))
  await check()
@@ -215,15 +242,31 @@ async function mailbox(){
  else if(offlineError)parts.push(small(offlineError))
  if(hasGift)parts.push(action('Open a surprise cake',openGift))
  if(!mail.length&&!scrap.length)parts.push(p('Your cake box is empty.'),small(offline?'Finish a cake to save it here.':'Share a little win. When someone bakes for you, open it here in this browser.'))
+ const pending=new Map()
  const row=(m,text)=>{
  const b=button('',()=>view(m),'order'),s=node('span','',m.win)
- s.prepend(small((fresh(m)?'New! · ':'')+text));pic(b,m.thanked?'Heart':m.cake?'Gift':'Mail',40);b.append(s);parts.push(b)
+ s.prepend(small((fresh(m)?'New! · ':'')+text))
+ const art=node('i','order-art')
+ art.append(cakePreview(m,pending)||icon(m.cake?'Gift':'Mail',40))
+ b.append(art,s);parts.push(b)
  }
  for(const m of mail.filter(m=>m.mine))row(m,m.cake?'From '+placeText(m.sender_place):'Waiting for a baker')
  parts.push(action(offline?'Make a win code':'Share a win',share))
  for(const m of mail.filter(m=>!m.mine))row(m,m.thanked?'A slice came back!':m.kind==='gift'?'Surprise cake':'Sent to '+placeText(m.origin))
  if(scrap.length){parts.push(small('Saved on this device'));scrap.forEach(m=>row(m,'Saved cake'))}
  modal('My cakes',...parts)
+ // A collection can have 100 entries. Paint just the visible rows and the next few.
+ if(pending.size){
+  cakeObserver=new IntersectionObserver((entries,observer)=>{
+   for(const {target,isIntersecting} of entries){
+    if(!isIntersecting)continue
+    observer.unobserve(target)
+    pending.get(target)?.()
+    pending.delete(target)
+   }
+  },{root:dlg,rootMargin:'120px'})
+  for(const thumb of pending.keys())cakeObserver.observe(thumb)
+ }
 }
 $('mail').onclick=mailbox
 $('help').onclick=()=>modal('How to play',p('Read a little win. Decorate the cake, pipe on a few words, then tuck a longer note in the box.'),p(offline?'Use a win code to bake for a friend. They can open your cake code under My cakes. This edition has no live queue.':'Bake for as many strangers as you like. If nobody is waiting, make a surprise cake for the next person.'),p(offline?'Practice cakes stay on this device.':'Share a win of your own to get a cake. Return to My cakes in this browser. You can send a slice back as thanks.'),small('Tap any topping to edit it. Drag it or tap a new spot to move it. Use shuffle to switch or report a win.'),action('Let’s bake!',close))

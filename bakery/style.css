@@ -126,7 +126,11 @@ h1{min-width:0}
 .letter{background:#fffdee;padding:13px 12px;border:2px dashed #ecabc3;border-radius:10px;white-space:pre-wrap}
 #arrived:not([hidden]){display:flex;margin:20px auto -7px}
 #body .order small{font-size:13px}#mail{white-space:nowrap}
-#body button.order{margin-left:0}
+#body button.order,#body button.order+button.order{margin-left:0;gap:12px}
+.order-art{width:clamp(60px,18vw,78px);aspect-ratio:196/150;flex:none}
+.cake-thumb{width:100%;border-radius:8px;outline:2px solid var(--ink);outline-offset:-2px;background:var(--panel)}
+#body .order span small{margin:0 0 3px;color:var(--deep)}
+#body .order span{line-height:1.25}
 @media(max-height:730px){.card.mini{max-width:130px}#body{padding:12px 16px 16px}.field textarea{padding:5px 8px}}
 
 /* A centered title and tagline, with a single shared control baseline. */
