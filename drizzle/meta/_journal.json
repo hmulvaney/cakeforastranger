@@ -15,6 +15,13 @@
       "when": 1798515000000,
       "tag": "0001_exchange",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798516000000,
+      "tag": "0002_ready_wins",
+      "breakpoints": true
     }
   ]
 }

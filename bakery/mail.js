@@ -45,7 +45,8 @@ function field(label,placeholder,n,value=''){
  wrap.append(input);return [wrap,input]
 }
 let mail=[],scrap=store.get('cakes',[]),hasGift=false,seen=store.get('seen',[]),offlineError='',noteDraft='',winDraft=''
-let pendingRequest=false,waiting=false
+let pendingRequest=false,waiting=false,renewAfter=0
+const surprise=()=>({gift:true,win:'A little cake, just because!'})
 const eventKey=m=>m.mine&&m.cake?'cake:'+m.id:m.thanked&&!m.mine?'slice:'+m.id:''
 const fresh=m=>!!eventKey(m)&&!seen.includes(eventKey(m))
 function badge(){
@@ -63,12 +64,21 @@ async function api(payload){
  if(!r.ok)throw Object.assign(Error(res.error),{status:r.status})
  return res
 }
-async function check(){
+// Retry only a safe read at startup. Never replay a send or a claim.
+async function check(retries=0){
  if(offline)return
- try{
- const r=await api()
- mail=r.mine;hasGift=r.gift;waiting=r.waiting;offlineError='';badge()
- }catch(e){offlineError=e.message}
+ for(let attempt=0;attempt<=retries;attempt++){
+  try{
+   const r=await api()
+   mail=r.mine;hasGift=r.gift;waiting=r.waiting;offlineError='';badge()
+   return r
+  }catch(e){
+   offlineError=e.message
+   if(attempt===retries||(e.status&&e.status<500&&e.status!==429))return
+   const delay=(450+Math.random()*1050)*2**attempt
+   await new Promise(resolve=>setTimeout(resolve,delay))
+  }
+ }
 }
 function expireWin(){
  current.expired=true
@@ -100,6 +110,7 @@ function saveDraft(){
  if(!current.loading&&!current.done&&dirty)store.set('draft',{key:draftKey(current),win:current.win,design:d})
 }
 function reset(win,recover=false){
+ renewAfter=Date.now()+4*60000
  leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab=1;pick=0;noteDraft='';lastEdit=Date.now()
  const stored=recover?store.get('draft',null):null
  store.set('draft',null)
@@ -118,7 +129,7 @@ async function next(ticket=current.id||'',recover=false){
  current={loading:true,win:'Finding a stranger…'};showWin();close();$('studio').inert=true
  try{
  const r=await api({action:'match',id:ticket})
- reset(r.match||{gift:true,win:'A little cake, just because!'},recover)
+ reset(r.match||surprise(),recover)
  }catch(e){
  reset({win:examples[0]},recover);toast('Connection lost. Practice here or tap shuffle to reconnect.')
  }
@@ -129,8 +140,9 @@ async function start(){
  reset({win:examples[0]},true);return
  }
  $('studio').inert=true
- await check()
- if(offlineError){reset({win:examples[0]},true);toast('Offline. Tap shuffle to reconnect.');return}
+ const state=await check(2)
+ if(!state){reset({win:examples[0]},true);toast('Offline. Tap shuffle to reconnect.');return}
+ if(!state.waiting&&state.resume===false){reset(surprise(),true);return}
  await next('',true)
 }
 function changeWin(){
@@ -308,20 +320,36 @@ if(!offline){
    modal('Invite a friend',p('Copy this link and send it to someone.'),link,button('Close',close,'link'));link.focus();link.select()
   }
  }
- let polling=false
- setInterval(async()=>{
-  if(document.hidden||pendingRequest||polling||current.loading)return
-  polling=true
+ // Scatter visible tabs over time, skip hidden pages and back off on failures.
+ let failures=0
+ function schedule(){
+  const idle=Date.now()-lastEdit>5*60000
+  const interval=(idle?90:35)+Math.random()*(idle?30:15)
+  setTimeout(refresh,Math.min(240,interval*2**failures)*1000)
+ }
+ async function refresh(){
   try{
-   await check()
+   if(document.hidden||pendingRequest||current.loading)return
+   const round=current
+   const state=await check()
+   if(!state){failures=Math.min(3,failures+1);return}
+   if(round!==current||pendingRequest)return
    const ticket=current.id
-   if(ticket&&!pendingRequest&&!current.expired&&Date.now()-lastEdit<3*60000){
-    const r=await api({action:'renew',id:ticket})
-    if(current.id===ticket&&!pendingRequest&&!current.expired&&!r.renewed)expireWin()
+   if(ticket&&!current.expired){
+    if(state.resume===false)expireWin()
+    else if(Date.now()>=renewAfter&&Date.now()-lastEdit<3*60000){
+     const r=await api({action:'renew',id:ticket})
+     if(round===current&&!pendingRequest){
+      if(!r.renewed)expireWin()
+      else renewAfter=Date.now()+4*60000
+     }
+    }
    }
+   failures=0
    if(current.gift&&!dirty&&!noteDraft.trim()&&!dlg.open&&waiting&&!gesture&&!$('studio').contains(document.activeElement))await next('')
-  }catch{}finally{polling=false}
- },30000)
+  }catch{failures=Math.min(3,failures+1)}finally{schedule()}
+ }
+ schedule()
 }
 
 function encodeTicket(win,c,note="",origin=""){

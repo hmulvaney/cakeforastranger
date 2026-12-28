@@ -44,7 +44,7 @@ test('three strangers, two consecutive rounds, two locations and private notes',
  assert.ok((await call('b',{...send,note:'http://example.com'})).error)
  assert.deepEqual(await call('b',send),{ok:true,shared:true})
  assert.ok((await call('b',send)).error)
- assert.deepEqual(await call('c'),{mine:[],gift:false,waiting:true})
+ assert.deepEqual(await call('c'),{mine:[],gift:false,waiting:true,resume:false})
  const delivered=(await call('a')).mine[0]
  assert.deepEqual(JSON.parse(delivered.cake),send.cake)
  assert.equal(delivered.note,send.note);assert.equal(delivered.sender_place,'JP')
@@ -268,7 +268,7 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  const page=await (await app.fetch(new Request(origin),env)).text()
  assert.doesNotMatch(page,/Leave out names, links and contact details[.]|Two lines, up to 16 characters each[.]|Your note goes with the cake[.]/)
  const code=page.split('<script>')[1].split('</script>')[0]
- const deviceStorage=new Map()
+ const deviceStorage=new Map(),requests=[]
  function player(who){
  const map=deviceStorage.get(who)||new Map();deviceStorage.set(who,map)
  const localStorage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)}
@@ -281,17 +281,34 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  const document={getElementById:id=>els[id],body:new El(),createElement:()=>new El(),querySelectorAll:s=>s==='nav button'?tabs:[]}
  Object.assign(els.cake,{width:960,height:800})
 
- const context=vm.createContext({document,tabs,assert,localStorage,TextEncoder,TextDecoder,btoa,atob,AbortSignal,setTimeout(){},setInterval(){},clearTimeout(){},console,fetch:async(path,options)=>app.fetch(new Request(origin+path,{...options,headers:{...options.headers,origin,'oai-authenticated-user-id':who}}),env)})
+ const context=vm.createContext({document,tabs,assert,localStorage,TextEncoder,TextDecoder,btoa,atob,AbortSignal,Response,setTimeout(fn,delay){if(fn.name==='refresh'){context.poll=fn;context.delay=delay}},setInterval(){},clearTimeout(){},console,fetch:async(path,options)=>{
+  requests.push([who,options.body?JSON.parse(options.body).action:'read'])
+  return app.fetch(new Request(origin+path,{...options,headers:{...options.headers,origin,'oai-authenticated-user-id':who}}),env)
+ }})
  vm.runInContext(code,context)
  return str=>vm.runInContext(str,context)
  }
  const tick=()=>new Promise(resolve=>setImmediate(resolve))
  const alex=player('alex');await tick()
  assert.equal(alex('current.gift'),true)
+ assert.deepEqual(requests,[['alex','read']])
+ assert.ok(alex('delay>=35000&&delay<=50000'))
+ await alex('document.hidden=true;poll()')
+ assert.equal(requests.length,1)
+ await alex('document.hidden=false;let liveFetch=fetch;fetch=async()=>Response.json({error:"Busy"},{status:503});poll()')
+ assert.ok(alex('delay>=70000&&delay<=100000'))
+ await alex('fetch=liveFetch;poll()')
+ assert.ok(alex('delay>=35000&&delay<=50000'))
  alex("share();let f=bodyEl.children[0].children[0];f.value='i ran!';f.oninput();place='US-California';bodyEl.children[3].onclick()")
  await tick()
  let bea=player('bea');await tick()
  assert.equal(bea('current.win'),'i ran!')
+ await bea('poll()')
+ assert.equal(requests.at(-1)[1],'read')
+ await bea('renewAfter=0;poll()')
+ assert.equal(requests.at(-1)[1],'renew')
+ await bea('poll()')
+ assert.equal(requests.at(-1)[1],'read')
  assert.equal(bea("$('who').textContent"),'From California, U.S.')
  bea('change({flavor:4,shape:1,msg:"great!",items:[[0,120,80,3],[2,100,90]]})')
  bea("moveIcing([109,105])")

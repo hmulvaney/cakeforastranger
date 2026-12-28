@@ -31,11 +31,24 @@ async function handle(req,env){
  const db=(sql,...args)=>env.DB.prepare(sql).bind(...args)
  const now=Date.now(),expires=now+12*minute
  if(req.method==='GET'){
- const mine=await db(`SELECT id,win,origin,sender_place,note,cake,thanked,kind,owner=? AS mine FROM orders
- WHERE hidden=0 AND (owner=? OR baker=?) ORDER BY coalesce(sent_at,created) DESC LIMIT 100`,id,id,id).all()
- const gift=await db("SELECT 1 AS available FROM orders WHERE kind='gift' AND owner='' AND hidden=0 AND baker<>? LIMIT 1",id).first()
- const waiting=await db("SELECT 1 AS open FROM orders WHERE owner<>? AND hidden=0 AND baker IS NULL AND (held_by IS NULL OR hold_until<=?) LIMIT 1",id,now).first()
- return json({mine:mine.results,gift:!!gift,waiting:!!waiting},200,signed||key?{}:{'Set-Cookie':'__Host-bakery='+id.slice(6)+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000'})
+ // One database trip. A brand-new guest has no history or reservation.
+ const fresh=!signed&&!key
+ const flags=db(`SELECT
+ EXISTS(SELECT 1 FROM orders WHERE kind='gift' AND owner='' AND hidden=0 AND baker<>?) AS gift,
+ EXISTS(SELECT 1 FROM orders INDEXED BY ready_wins WHERE owner<>? AND hidden=0 AND baker IS NULL AND coalesce(hold_until,0)<=?) AS waiting,
+ EXISTS(SELECT 1 FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL) AS resume`,id,id,now,id,now)
+ const queries=[flags]
+ // Separate owner and baker lookups so the planner can't scan the global queue.
+ if(!fresh)queries.push(db(`SELECT id,win,origin,sender_place,note,cake,thanked,kind,mine FROM (
+ SELECT id,win,origin,sender_place,note,cake,thanked,kind,1 AS mine,coalesce(sent_at,created) AS stamp
+ FROM orders INDEXED BY inbox WHERE owner=? AND hidden=0
+ UNION ALL
+ SELECT id,win,origin,sender_place,note,cake,thanked,kind,0 AS mine,coalesce(sent_at,created) AS stamp
+ FROM orders INDEXED BY sent WHERE baker=? AND hidden=0
+ ) ORDER BY stamp DESC LIMIT 100`,id,id))
+ const [state,inbox]=await env.DB.batch(queries)
+ const {gift,waiting,resume}=state.results[0]
+ return json({mine:inbox?.results||[],gift:!!gift,waiting:!!waiting,resume:!!resume},200,fresh?{'Set-Cookie':'__Host-bakery='+id.slice(6)+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000'}:{})
  }
  if(req.method!=='POST'||req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json'||(!key&&!signed))return problem('Reload the bakery to reconnect.',403)
  if(Number(req.headers.get('content-length')||0)>6000)return problem('Too large',413)
@@ -49,15 +62,16 @@ async function handle(req,env){
  if(hits>36)return problem('Slow down a little. Try again in a minute.',429)
  if(Math.random()<.025)await db('DELETE FROM limits WHERE bucket<?',bucket-3).run()
  if(action==='match'){
- // Only one player can hold a particular prompt. Returning to an active round restores it.
- const existing=!ticket&&await db('UPDATE orders SET hold_until=? WHERE id=(SELECT id FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL LIMIT 1) RETURNING id,win,origin',expires,id,now).first()
- if(existing)return json({match:existing})
- const [release,match]=await env.DB.batch([
- db('UPDATE orders SET held_by=NULL,hold_until=NULL WHERE held_by=? AND id=?',id,ticket),
- db(`UPDATE orders SET held_by=?,hold_until=? WHERE id=(
- SELECT id FROM orders WHERE hidden=0 AND baker IS NULL AND owner<>? AND id<>? AND (held_by IS NULL OR hold_until<=?)
- AND NOT EXISTS (SELECT 1 FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL)
- ORDER BY random() LIMIT 1) RETURNING id,win,origin`,id,expires,id,ticket,now,id,now)])
+ // Restore an existing reservation or atomically take the next available win.
+ // Let SQLite walk the ready index instead of shuffling every waiting order.
+ const take=db(`UPDATE orders SET held_by=?,hold_until=? WHERE id=coalesce(
+ (SELECT id FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL LIMIT 1),
+ (SELECT id FROM orders INDEXED BY ready_wins WHERE hidden=0 AND baker IS NULL AND owner<>? AND id<>?
+ AND coalesce(hold_until,0)<=? ORDER BY coalesce(hold_until,0),created LIMIT 1))
+ RETURNING id,win,origin`,id,expires,id,now,id,ticket,now)
+ if(!ticket)return json({match:await take.first()})
+ const [,match]=await env.DB.batch([
+ db('UPDATE orders SET held_by=NULL,hold_until=NULL WHERE held_by=? AND id=?',id,ticket),take])
  return json({match:match.results[0]||null})
  }
  if(action==='renew'){
@@ -65,7 +79,7 @@ async function handle(req,env){
  return json({renewed:!!renewed.meta.changes})
  }
  if(action==='claim'){
- const gift=await db(`UPDATE orders SET owner=?,sent_at=? WHERE id=(SELECT id FROM orders WHERE kind='gift' AND owner='' AND hidden=0 AND baker<>? ORDER BY random() LIMIT 1)
+ const gift=await db(`UPDATE orders SET owner=?,sent_at=? WHERE id=(SELECT id FROM orders WHERE kind='gift' AND owner='' AND hidden=0 AND baker<>? ORDER BY created LIMIT 1)
  RETURNING id,win,cake,note,sender_place,kind,thanked`,id,now,id).first()
  return gift?json({gift:{...gift,mine:1}}):problem('That cake was just opened. Try again later.',409)
  }
@@ -80,12 +94,12 @@ async function handle(req,env){
  WHERE id=? AND owner<>? AND held_by=? AND hold_until>? AND baker IS NULL AND hidden=0`,delivery,id,design,note.trim(),place,now,ticket,id,id,now))
  else statements.push(db(`INSERT INTO orders(id,owner,win,created,baker,cake,kind,note,sender_place,sent_at,delivery)
  SELECT ?,'','A little cake, just because!',?,?,?,'gift',?,?,?,? WHERE
- (SELECT COUNT(*) FROM orders WHERE baker=? AND kind='gift' AND owner='' AND hidden=0)<10`,
+ (SELECT COUNT(*) FROM orders INDEXED BY sent WHERE baker=? AND kind='gift' AND owner='' AND hidden=0)<10`,
  crypto.randomUUID(),now,id,design,note.trim(),place,now,delivery,id))
  }
  if(win.trim()){
  statements.push(db(`INSERT INTO orders(id,owner,win,created,origin) SELECT ?,?,?,?,? WHERE
- ${action==='send'?'EXISTS (SELECT 1 FROM orders WHERE delivery=?) AND ':''}(SELECT count(*) FROM orders WHERE owner=? AND hidden=0 AND baker IS NULL)<5`,
+ ${action==='send'?'EXISTS (SELECT 1 FROM orders WHERE delivery=?) AND ':''}(SELECT count(*) FROM orders INDEXED BY inbox WHERE owner=? AND hidden=0 AND baker IS NULL)<5`,
  crypto.randomUUID(),id,win.trim().replace(/\s+/g,' '),now,place,...(action==='send'?[delivery]:[]),id))
  }
  const results=await env.DB.batch(statements)
