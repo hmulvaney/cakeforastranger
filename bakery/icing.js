@@ -15,6 +15,9 @@ const glaze=[
  [[99,72,145],[168,139,206],[224,204,247]],
  [[58,35,32],[105,65,54],[164,112,91]]
 ]
+// Use the icing's actual highlight, body and shadow on its button.
+const inks=glaze.map(([dark,base,light])=>
+ 'radial-gradient(circle at 35% 27%,rgb('+light+') 0 12%,rgb('+base+') 38% 58%,rgb('+dark+') 92%)')
 const mixColor=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
 const clamp01=v=>Math.max(0,Math.min(1,v))
 const icingFont=s=>'700 '+s+'px "Cake Handwriting", cursive'

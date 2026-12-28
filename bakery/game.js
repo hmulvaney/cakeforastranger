@@ -120,15 +120,20 @@ function tray(){
   }
   input.oncompositionend=()=>input.oninput()
   const colors=node('div','colors')
-  inks.forEach((c,i)=>{
+  // Show warm and cool rows while preserving the saved palette IDs.
+  const palette=[1,5,9,6,2,0,10,3,7,4,8,11]
+  palette.forEach(i=>{
    let b=named(button('',()=>{
     if(d.color===i)return
     beep();change({color:i})
-    Array.from(colors.children).forEach((el,j)=>pressed(el,i===j))
+    Array.from(colors.children).forEach((el,j)=>pressed(el,i===palette[j]))
     selected.textContent=inkNames[i]+' icing'
-   }),inkNames[i]);b.style.background=c;pressed(b,d.color===i);colors.append(b)
+   }),inkNames[i]);b.style.background=inks[i];pressed(b,d.color===i);colors.append(b)
   })
-  const selected=node('div','',inkNames[d.color]+' icing');selected.id='icing-color';area.append(l,input,colors,selected)
+  const selected=node('div','',inkNames[d.color]+' icing')
+  selected.id='icing-color'
+  selected.setAttribute('aria-live','polite')
+  area.append(l,input,colors,selected)
  }
 }
 title($('logo'));volume();document.querySelectorAll('[data-pic]').forEach(el=>pic(el,el.dataset.pic))

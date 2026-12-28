@@ -205,7 +205,17 @@ test('all game controls initialize and work offline',async()=>{
  assert.equal(icingLines('a'.repeat(15)+'🎂').split(String.fromCharCode(10))[1],'🎂')
  assert.ok(icingLines('a'.repeat(42)).split(String.fromCharCode(10)).every(t=>t.length<=16))
  assert.equal(icingLines('great'+String.fromCharCode(10)+'job!'),'great'+String.fromCharCode(10)+'job!')
- tabs[2].onclick();let input=$('tray').children[1];input.value='you did it';input.oninput();assert.equal(d.msg,input.value);assert.equal(inks.length,12);assert.equal(glaze.length,12);assert.equal($('tray').children[2].children.length,12);for(let i=0;i<12;i++){$('tray').children[2].children[i].onclick();assert.equal(d.color,i)}
+ tabs[2].onclick();let input=$('tray').children[1];input.value='you did it';input.oninput();assert.equal(d.msg,input.value);assert.equal(inks.length,12);assert.equal(glaze.length,12);assert.equal($('tray').children[2].children.length,12);
+ const chosen=new Set()
+ for(const chip of $('tray').children[2].children){
+  chip.onclick()
+  assert.equal(chip.style.background,inks[d.color])
+  assert.ok(chip.style.background.includes('rgb('+glaze[d.color][1]+')'))
+  assert.equal($('tray').children[3].textContent,inkNames[d.color]+' icing')
+  assert.equal($('tray').children[1],input)
+  chosen.add(d.color)
+ }
+ assert.equal(chosen.size,12)
  $('send').onclick();bodyEl.children[4].onclick();assert.equal(scrap.length,1)
  $('clear').onclick();assert.equal(d.items.length,0)
  $('share').onclick();let f=bodyEl.children[0].children[0];f.value='i made a cake';f.oninput();bodyEl.children[5].onclick();assert.equal(current.win,f.value)

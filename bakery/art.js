@@ -302,7 +302,6 @@ function drawTopping([i,x,y,size=2]){
  }else sprite(toppings[i],0,0)
  g.restore()
 }
-const inks=['#9f563d','#dc4a80','#fff3da','#7956b9','#248d87','#bd334d','#efb930','#4b92ca','#78b77a','#df895e','#aa8ed0','#67413b']
 const inkNames=['Cocoa','Raspberry','Vanilla cream','Grape','Teal','Cherry red','Lemon','Sky blue','Mint green','Peach','Lavender','Espresso']
 function render(c,d){
  const layer=canvas(240,200);paint(layer,d);use(c);g.drawImage(layer,0,0,c.width,c.height);label(c,d)
