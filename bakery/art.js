@@ -127,7 +127,7 @@ const shapePolygons=shapeNames.map((_,shape)=>{
    const x=Math.sin(a)**3,y=-(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))
    p.push([120+69*x,86+1.67*y])
   }else if(shape===2){
-   const r=i%2?.56:1
+   const r=i%2?.607:1
    a-=Math.PI/2
    p.push([120+73*r*Math.cos(a),88+31*r*Math.sin(a)])
   }else p.push([120+69*Math.cos(a),89+26*Math.sin(a)])
@@ -155,14 +155,63 @@ function shapeInside(shape,x,y){
  const hits=spanAt(shapePolygons[shape],x+.5)
  return hits.length>1&&y>=hits[0]-2&&y<=hits.at(-1)+38
 }
-function fitTopping(item,shape){
- let [i,x,y]=item
- if(shapeInside(shape,x,y))return item
- for(let t=.95;t>=0;t-=.05){
-  let X=Math.round(120+(x-120)*t),Y=Math.round(87+(y-87)*t)
-  if(shapeInside(shape,X,Y))return [i,X,Y,...item.slice(3)]
+// For each column, keep the back and front edges of the frosted top.
+const cakeEdges=shapePolygons.map(poly=>{
+ const edges=[]
+ for(let x=50;x<=190;x++){
+  const hits=spanAt(poly,x+.5)
+  if(hits.length<2)continue
+  edges[x]=[Math.ceil(hits[0]),Math.floor(hits.at(-1))]
  }
- return [i,120,87,...item.slice(3)]
+ return edges
+})
+const sideRanges=new Map()
+function sideColumns(shape,radius,limit){
+ const key=shape+':'+radius
+ if(sideRanges.has(key))return sideRanges.get(key)
+ const edges=cakeEdges[shape],columns=[]
+ for(let offset=-limit;offset<=limit;offset++){
+  const cx=120+offset,lip=edges[cx][1]
+  let low=lip+Math.min(radius,9),high=Math.min(153,lip+35-radius)
+  for(let i=-radius;i<=radius;i++){
+   const [rear,edge]=edges[cx+i]
+   const rise=Math.ceil(Math.sqrt(radius*radius-i*i))
+   low=Math.max(low,rear+rise)
+   high=Math.min(high,edge+37-rise)
+  }
+  if(low>high)continue
+  // Avoid centering a large berry across two different star faces.
+  const corner=shape===2&&Math.abs(edges[cx-radius][1]-edges[cx+radius][1])>15
+  columns.push({cx,lip,low,high,corner})
+ }
+ sideRanges.set(key,columns)
+ return columns
+}
+function remapPoint([id,x,y,size],from,to){
+ const edges=cakeEdges[to],radius=Math.ceil(topRadius(id,size))
+ const extent=shape=>cakeEdges[shape].length-121
+ const clamp=(n,a,b)=>Math.min(b,Math.max(a,n))
+ const old=cakeEdges[from][x]||[87,87]
+ const depth=y-old[1]
+ // Keep the center of the cake available for piped messages.
+ if(depth<=1&&Math.abs(x-120)<22&&y>=83&&y<=95)return [x,y]
+ const limit=extent(to)-radius
+ const dx=clamp(Math.round((x-120)*extent(to)/extent(from)),-limit,limit)
+ const u=120+dx,[back,front]=edges[u]
+ if(depth<=1){
+  const inset=Math.min(Math.ceil(radius*.48),Math.floor((front-back)/2))
+  const fraction=clamp((y-old[0])/Math.max(1,old[1]-old[0]),0,1)
+  return [u,clamp(Math.round(back+fraction*(front-back)),back+inset,front-inset)]
+ }
+ // On the side, preserve distance below the rim. Check across the whole
+ // footprint, especially where a star point steps back to the next face.
+ let best,score=Infinity
+ for(const {cx,lip,low,high,corner} of sideColumns(to,radius,limit)){
+  const cy=clamp(lip+depth,low,high)
+  const penalty=(cx-u)**2+(cy-lip-depth)**2+(corner?radius**2:0)
+  if(penalty<score){best=[cx,cy];score=penalty}
+ }
+ return best||[u,front]
 }
 function shapeIcon(shape,flavor){
  const c=canvas(48,40),poly=shapePolygons[shape],f=flavors[flavor];use(c)
@@ -263,7 +312,8 @@ function shapedCake(d){
  const scale=(sx,sy)=>poly.map(([x,y])=>[120+(x-120)*sx,87+(y-87)*sy])
  fillPoly(poly,light)
  fillPoly(scale(.928,.865),top)
- fillPoly(scale(.88,.77),light);fillPoly(scale(.864,.738),top)
+ const piping=scale(.875,.775)
+ for(let i=0;i<piping.length;i++)line(...piping[i],...piping[(i+1)%piping.length],light)
  for(let i=0;i<poly.length;i++)line(...poly[i],...poly[(i+1)%poly.length],ink)
  const creamShade=blend(edge,'#ffc7bc',.63)
  let last

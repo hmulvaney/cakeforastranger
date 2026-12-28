@@ -182,7 +182,11 @@ function addTopping(p){
 }
 bindEditor()
 function keepsake(win,design,place=''){
- let c=canvas(960,800);render(c,design);let ctx=c.getContext('2d')
+ const c=canvas(960,800),writing=render(c,design),ctx=c.getContext('2d')
+ if(writing){
+  const half=Math.ceil(Math.max(...writing.layers.map(l=>l.layer.width))/2)+10
+  c.icingSpan=[Math.round(writing.x*writing.k)-half,2*half]
+ }
  ctx.fillStyle=ink;ctx.fillRect(61,36,838,148);ctx.fillStyle='#fffcf2';ctx.fillRect(67,42,826,132)
  ctx.fillStyle=wine;ctx.textAlign='center';ctx.font='bold 25px OpenAI Sans, Arial, sans-serif';ctx.fillText('♥   A little win   ♥',480,80)
  ctx.fillStyle=ink;ctx.font='bold 34px OpenAI Sans, Arial, sans-serif'

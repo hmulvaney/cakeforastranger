@@ -218,14 +218,15 @@ function bindEditor(){
  }
 }
 
-// Mirror a hand-spaced half border. The points account for perspective
-// and leave the middle of each shape open for a short message.
+// Twelve corresponding positions, clockwise from the back. Each decoration
+// can be changed or removed independently without losing the rest of a border.
 const borderSpots=[
  [[0,68],[28,70],[51,78],[60,89],[51,100],[28,107],[0,110]],
- [[23,70],[47,71],[60,81],[47,92],[29,102],[0,111]],
- [[0,67],[49,82],[32,106]],
+ [[19,71],[42,70],[58,79],[48,92],[30,101],[11,108]],
+ [[0,66],[22,78],[52,82],[35,92],[34,106],[17,104],[0,103]],
  [[0,69],[26,69],[53,69],[53,87],[53,106],[26,106],[0,106]]
-].map(side=>side.flatMap(([x,y])=>x?[[120-x,y],[120+x,y]]:[[120,y]]).sort((a,b)=>a[1]-b[1]))
+].map(half=>half.concat(half.filter(([x])=>x).reverse().map(([x,y])=>[-x,y]))
+ .map(([x,y])=>[120+x,y]))
 function borderPieces(design,id){
  const shape=design.shape??0
  const size=spriteScale(id)>1||id===10?0:1
@@ -238,24 +239,22 @@ function borderPieces(design,id){
  }
  return pieces
 }
-// Only rebuild an intact one-tap border. Once a piece has been moved,
-// removed or resized, keep the baker's individual decorations instead.
+// Anchor each piece at its last hand-edited position. Switching repeatedly
+// never feeds rounded coordinates back into the next transformation.
+const anchors=new WeakMap()
 function reshapeItems(design,shape){
- const old=design.items
- const moved=old.map(item=>fitTopping(item,shape))
- if((design.shape??0)===shape)return moved
- const count=borderSpots[design.shape??0].length
- for(let start=0;start+count<=old.length;start++){
-  const id=old[start][0]
-  const ring=borderPieces({...design,items:[]},id)
-  if(!ring.every((piece,i)=>piece.every((v,j)=>old[start+i][j]===v)))continue
-  const others=moved.slice(0,start).concat(moved.slice(start+count))
-  const next=borderPieces({items:others,shape},id)
-  if(!next.length||others.length+next.length>64)return moved
-  others.splice(start,0,...next)
-  return others
- }
- return moved
+ const from=design.shape??0
+ if(shape===from)return design.items
+ return design.items.map(item=>{
+  const ref=anchors.get(item)||{item,shape:from}
+  if(shape===ref.shape)return ref.item
+  const [id,x,y,...size]=ref.item
+  const slot=borderSpots[ref.shape].findIndex(([u,v])=>x===u&&y===v)
+  const point=slot>=0?borderSpots[shape][slot]:remapPoint(ref.item,ref.shape,shape)
+  const next=[id,...point,...size]
+  anchors.set(next,ref)
+  return next
+ })
 }
 function addBorder(){
  const pieces=borderPieces(d,pick)

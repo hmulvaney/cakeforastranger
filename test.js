@@ -168,9 +168,24 @@ test('all game controls initialize and work offline',async()=>{
    const changed=reshapeItems(source,to)
    assert.deepEqual(changed,[fixed,...borderPieces({...base,shape:to},0)])
    const edited={...source,items:source.items.slice(0,-1)}
-   assert.deepEqual(reshapeItems(edited,to),edited.items.map(item=>fitTopping(item,to)))
+   assert.deepEqual(reshapeItems(edited,to),changed.slice(0,-1))
+   const swapped={...source,items:source.items.map((v,k)=>k===3?[5,v[1],v[2],3]:v)}
+   const mapped=reshapeItems(swapped,to)
+   assert.equal(mapped[3][0],5);assert.equal(mapped[3][3],3)
+   assert.deepEqual(mapped[3].slice(1,3),changed[3].slice(1,3))
   }
  }
+ const berries=[[0,68,122],[0,98,133],[0,129,137],[0,161,129],[0,179,109]]
+ let fruit={shape:0,items:berries}
+ for(const target of [2,1,3,2,0]){
+  fruit={shape:target,items:reshapeItems(fruit,target)}
+  for(const [,x,y] of fruit.items){
+   assert.ok(shapeInside(target,x,y))
+   const front=cakeEdges[target][x][1]
+   assert.ok(y>=front&&y<=front+30)
+  }
+ }
+ assert.deepEqual(fruit.items,berries)
  const afterBorder=stack.length;addBorder();assert.equal(stack.length,afterBorder)
  editAt(3);removeItem();assert.equal(d.items.length,11)
  $('undo').onclick();assert.equal(d.items.length,12)
@@ -333,8 +348,25 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  await alex('mailbox()')
  assert.equal(alex("bodyEl.children[0].children[0].children[0].className==='cake-thumb'"),false)
  assert.equal(alex('fresh(mail[0])'),true)
+ alex("let frameFn,reduceMotion=false;globalThis.requestAnimationFrame=f=>{frameFn=f;return 1};globalThis.cancelAnimationFrame=()=>{frameFn=null};globalThis.matchMedia=()=>({matches:reduceMotion})")
  alex("$('arrived').onclick()")
+ assert.equal(alex('bodyEl.children[0].className'),'reveal')
+ assert.equal(alex('bodyEl.children[0].children[1].hidden'),false)
+ alex('frameFn(0);frameFn(500);frameFn(1000);frameFn(2500)')
+ assert.equal(alex('bodyEl.children[0].children[1].hidden'),true)
+ alex('bodyEl.children[0].children[2].onclick()')
+ assert.equal(alex('typeof frameFn'),'function')
+ alex('reduceMotion=true;view(mail[0])')
+ assert.equal(alex('frameFn'),null)
+ assert.equal(alex('bodyEl.children[0].className'),'card')
  assert.equal(alex("$('heading').textContent"),'A cake for you!')
+ alex("bodyEl.children.find(el=>el.textContent==='Send a thank-you slice').onclick()")
+ await tick()
+ await bea('check()')
+ assert.equal(bea("$('arrived').textContent"),'A stranger sent you a slice!')
+ bea("$('arrived').onclick()")
+ assert.equal(bea("$('heading').textContent"),'A slice for you!')
+ assert.equal(bea("$('arrived').hidden"),true)
  await alex('mailbox()')
  assert.equal(alex("bodyEl.children[0].children[0].children[0].className"),'cake-thumb')
  await bea('mailbox()')

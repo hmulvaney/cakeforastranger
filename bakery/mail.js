@@ -2,8 +2,9 @@ const offline=false
 const dlg=$('dialog'),bodyEl=$('body')
 const close=()=>dlg.close()
 $('close').onclick=close
-let cakeObserver
+let cakeObserver,stopReveal
 function stopPreviews(){
+ stopReveal?.()
  cakeObserver?.disconnect()
  cakeObserver=null
 }
@@ -51,9 +52,9 @@ const eventKey=m=>m.mine&&m.cake?'cake:'+m.id:m.thanked&&!m.mine?'slice:'+m.id:'
 const fresh=m=>!!eventKey(m)&&!seen.includes(eventKey(m))
 function badge(){
  $('mail').querySelector('b').hidden=!hasGift&&!mail.some(fresh)
- const arrival=mail.find(m=>fresh(m)&&m.mine)
+ const arrival=mail.find(m=>fresh(m)&&m.mine)||mail.find(fresh)
  $('arrived').hidden=!(arrival||hasGift)
- $('arrived').textContent=arrival?'A cake arrived for you!':hasGift?'Open a surprise cake':''
+ $('arrived').textContent=arrival?(arrival.mine?'A cake arrived for you!':'A stranger sent you a slice!'):hasGift?'Open a surprise cake':''
  $('arrived').onclick=arrival?()=>view(arrival):openGift
 }
 async function api(payload){
@@ -230,13 +231,70 @@ $('send').onclick=()=>{
  parts.push(send,links)
  modal(current.expired?'Save your cake?':live?'Ready to send?':'Box up your cake',...parts)
 }
+// Reconstruct a short reveal from the saved decorations. The finished card
+// stays intact for saving, even if the player downloads mid-reveal.
+function revealCard(card,design){
+ if(typeof requestAnimationFrame!=='function'||matchMedia('(prefers-reduced-motion: reduce)').matches||
+    !(design.items.length||card.icingSpan||design.trim))return {stage:card}
+ const stage=node('div','reveal'),overlay=canvas(960,800)
+ overlay.setAttribute('aria-hidden','true')
+ overlay.hidden=true
+ const play=()=>{
+  stopReveal?.()
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  const scene=canvas(240,200),ctx=overlay.getContext('2d')
+  ctx.imageSmoothingEnabled=false
+  ctx.drawImage(card,0,0)
+  paint(scene,{...design,items:[],trim:false})
+  // The middle of the card contains the cake, between the caption and credit.
+  const redraw=()=>ctx.drawImage(scene,0,46,240,142,0,184,960,568)
+  redraw()
+  overlay.hidden=false
+  const count=design.items.length,first=design.trim?320:140
+  const interval=Math.min(160,1050/Math.max(1,count))
+  const pipe=first+count*interval+140
+  let frame,start,trimmed=false,placed=0
+  const finish=()=>{
+   cancelAnimationFrame(frame)
+   overlay.hidden=true
+   stopReveal=null
+  }
+  stopReveal=finish
+  function tick(now){
+   start??=now
+   const elapsed=now-start
+   if(elapsed>=pipe+(card.icingSpan?640:0)){finish();return}
+   if(design.trim&&!trimmed&&elapsed>=160){
+    paint(scene,{...design,items:[]});trimmed=true;redraw()
+   }
+   const target=Math.min(count,1+Math.floor((elapsed-first)/interval))
+   if(target>placed){
+    use(scene)
+    while(placed<target)drawTopping(design.items[placed++])
+    redraw()
+   }
+   if(card.icingSpan&&elapsed>pipe){
+    const [x,width]=card.icingSpan,w=Math.ceil(width*(elapsed-pipe)/640)
+    ctx.drawImage(card,x,184,w,568,x,184,w,568)
+   }
+   frame=requestAnimationFrame(tick)
+  }
+  frame=requestAnimationFrame(tick)
+ }
+ const replay=pic(button('Replay',play,'replay'),'Reset',16)
+ replay.setAttribute('aria-label','Replay cake decorating')
+ stage.append(card,overlay,replay)
+ return {stage,play}
+}
 function view(m){
  if(!m.cake){
  const cancel=button('Withdraw win',()=>request(cancel,{action:'remove',id:m.id},mailbox),'link')
  modal('Waiting for a baker',p(m.win),small('Your cake will appear here when it’s ready.'),cancel);return
  }
- if(fresh(m)){seen=[eventKey(m),...seen].slice(0,250);store.set('seen',seen);badge()}
- const design=JSON.parse(m.cake),c=keepsake(m.win,design,m.sender_place),parts=[c]
+ const firstOpen=fresh(m)
+ if(firstOpen){seen=[eventKey(m),...seen].slice(0,250);store.set('seen',seen);badge()}
+ const design=JSON.parse(m.cake),c=keepsake(m.win,design,m.sender_place)
+ const {stage,play}=revealCard(c,design),parts=[stage]
  if(m.sender_place)parts.push(small('Baked in '+placeText(m.sender_place)))
  if(m.note)parts.push(node('p','letter',m.note))
  if(offline)parts.push(button('Get cake code',()=>ticket(m.win,design,m.note,m.sender_place)))
@@ -249,7 +307,10 @@ function view(m){
  const flag=button('Report and hide cake',()=>request(flag,{action:'report',id:m.id},mailbox),'link');parts.push(flag)
  }
  parts.push(button('Back to My cakes',mailbox,'link'))
- modal(m.local?'Saved cake':m.mine?'A cake for you!':'Sent cake',...parts)
+ const sliceBack=firstOpen&&!m.mine&&m.thanked
+ modal(m.local?'Saved cake':m.mine?'A cake for you!':sliceBack?'A slice for you!':'Sent cake',...parts)
+ if(firstOpen&&m.mine)play?.()
+ if(sliceBack)confetti()
 }
 function openGift(){
  const open=action('Unwrap cake',()=>request(open,{action:'claim'},r=>{view(r.gift);confetti()}))

@@ -302,3 +302,12 @@ textarea,input,.field textarea,.place select{border-color:var(--stroke)}
  .colors{margin-top:8px}
  #icing-color{margin-top:6px}
 }
+
+/* The replay control sits in the empty corner beside the cake stand. */
+.reveal{position:relative;width:100%;max-width:320px;margin:0 auto 12px}
+.reveal .card{margin:0}
+.reveal canvas:nth-child(2){position:absolute;inset:0;width:100%;height:100%;border:2px solid var(--ink);border-radius:10px;pointer-events:none}
+.reveal canvas[hidden]{display:none}
+#body .reveal .replay{position:absolute;left:3%;bottom:7%;min-height:32px;font-size:13px;gap:4px;padding:3px 8px;border-radius:10px;margin:0}
+@media(max-width:390px){#body .reveal .replay{font-size:0;gap:0;width:34px}}
+@media(prefers-reduced-motion:reduce){.reveal .replay,.reveal canvas:nth-child(2){display:none}}
