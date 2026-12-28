@@ -108,18 +108,26 @@ dlg.oncancel=e=>{if(pendingRequest)e.preventDefault()}
 // Store a single unfinished cake on this device, never the private note or a submitted win.
 const draftKey=w=>w.id?'win:'+w.id:w.gift?'gift':'practice:'+w.win
 function saveDraft(){
- if(!current.loading&&!current.done&&dirty)store.set('draft',{key:draftKey(current),win:current.win,design:d})
+ if(!current.loading&&!current.done&&dirty)store.set('draft',{key:draftKey(current),win:current.win,design:d,anchors:d.items.map(item=>anchors.get(item))})
 }
 function reset(win,recover=false){
  renewAfter=Date.now()+4*60000
- leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab=1;pick=0;noteDraft='';lastEdit=Date.now()
+ leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab=1;pick=0;noteDraft=winDraft='';lastEdit=Date.now()
  const stored=recover?store.get('draft',null):null
  store.set('draft',null)
  if(stored){
   try{
    const {design}=decodeTicket(encodeTicket(stored.win,stored.design))
    if(!design)throw Error()
-   if(stored.key===draftKey(win)){d=design;dirty=true;saveDraft();toast('Your unfinished cake is back!')}
+   if(stored.key===draftKey(win)){
+    d=design;dirty=true
+    d.items.forEach((item,i)=>{
+     const ref=stored.anchors?.[i],pt=ref?.item
+     if(Number.isInteger(ref?.shape)&&shapeNames[ref.shape]&&Array.isArray(pt)&&pt[0]===item[0]&&pt[3]===item[3]&&
+        Number.isInteger(pt[1])&&Number.isInteger(pt[2])&&shapeInside(ref.shape,pt[1],pt[2]))anchors.set(item,ref)
+    })
+    saveDraft();toast('Your unfinished cake is back!')
+   }
    else{saveLocal({win:stored.win},design);toast('Your previous cake is saved in My cakes.')}
   }catch{}
  }
@@ -146,9 +154,10 @@ async function start(){
  if(!state.waiting&&state.resume===false){reset(surprise(),true);return}
  await next('',true)
 }
+const hasDraft=()=>noteDraft.trim()||winDraft.trim()
 function changeWin(){
- if(!dirty&&!noteDraft.trim()&&!current.id){beep();next();return}
- const choices=[p(noteDraft.trim()?'Your cake and note will be cleared.':dirty?'Your current decorations will be cleared.':'Ready to bake for someone else?'),action('Another stranger',()=>next()),button('Keep decorating',close,'link')]
+ if(!dirty&&!hasDraft()&&!current.id){beep();next();return}
+ const choices=[p(hasDraft()?'Your cake and draft will be cleared.':dirty?'Your current decorations will be cleared.':'Ready to bake for someone else?'),action('Another stranger',()=>next()),button('Keep decorating',close,'link')]
  if(current.id&&!current.expired){
  const flag=button('Report win',()=>request(flag,{action:'report',id:current.id},()=>next()),'link')
  choices.push(flag)
@@ -157,17 +166,16 @@ function changeWin(){
 }
 $('next').onclick=changeWin
 function share(){
- const [wrap,input]=field('Your little win','i finally went to a movie alone!',70,winDraft)
+ const [wrap,input]=field('Your little win','i finally went to a movie alone!',70)
  const submit=action(offline?'Make a win code':'Share my win',()=>{
  const win=input.value.trim().replace(/\s+/g,' ')
  if(!win)return
  if(offline){ticket(win);return}
  request(submit,{action:'share',win,place},()=>{
- winDraft=''
- modal('Your win is in line!',p('A random stranger can bake for you now. Look in My cakes when you come back.'),action('Keep baking',close))
+ modal('Win shared!',p('Your cake will appear in My cakes.'),action('Keep baking',close))
  })
  })
- submit.disabled=!input.value.trim();input.oninput=()=>{winDraft=input.value;submit.disabled=!input.value.trim()}
+ submit.disabled=true;input.oninput=()=>{submit.disabled=!input.value.trim()}
  const parts=[wrap,locationPicker(),small(offline?'Send your code to another player with this game. Live matching needs the hosted bakery.':'A stranger will see your win and the location you choose.'),submit]
  if(offline){
  parts.push(button('Open a code',openTicket,'link'),button('Bake for this win',()=>{if(input.value.trim())reset({win:input.value.trim(),custom:true});else input.focus()},'link'))
@@ -216,9 +224,9 @@ $('send').onclick=()=>{
  review.append(picture,caption)
  const [noteWrap,note]=field('Add a note (optional)','so happy for you ♡',160,noteDraft)
  note.oninput=()=>{noteDraft=note.value;lastEdit=Date.now()}
- const [ownWrap,own]=field('Want a cake too? Share a win.','i ran my first mile!',70,winDraft)
+ const [ownWrap,own]=field('Your win (optional)','i ran my first mile!',70,winDraft)
  own.oninput=()=>{winDraft=own.value;lastEdit=Date.now()}
- const send=action(live?'Send to a stranger':'Save cake',()=>{
+ const send=action(live?'Send cake':'Save cake',()=>{
  if(!live){finished();return}
  request(send,{action:'send',id:current.id||'',cake:d,place,note:noteDraft.trim(),win:winDraft.trim()},finished)
  })
@@ -369,7 +377,7 @@ async function mailbox(){
  }
 }
 $('mail').onclick=mailbox
-$('help').onclick=()=>modal('How to play',p('Read a little win. Decorate the cake, pipe on a few words, then tuck a longer note in the box.'),p(offline?'Use a win code to bake for a friend. They can open your cake code under My cakes. This edition has no live queue.':'Bake for as many strangers as you like. If nobody is waiting, make a surprise cake for the next person.'),p(offline?'Practice cakes stay on this device.':'Share a win of your own to get a cake. Return to My cakes in this browser. You can send a slice back as thanks.'),small('Tap any topping to edit it. Drag it or tap a new spot to move it. Use shuffle to switch or report a win.'),action('Let’s bake!',close))
+$('help').onclick=()=>modal('How to play',p('Decorate a cake for someone’s little win. Add a note if you like.'),p(offline?'Use a win code to bake for a friend. They can open your cake code under My cakes. This edition has no live queue.':'No one waiting? Your cake goes to the next stranger.'),p(offline?'Practice cakes stay on this device.':'Share your own win, then check My cakes in this browser. Send a slice back as thanks.'),small('Tap any topping to edit it. Drag it or tap a new spot to move it. Use shuffle to switch or report a win.'),action('Let’s bake!',close))
 start()
 if(!offline){
  $('share-site').hidden=false
@@ -407,7 +415,7 @@ if(!offline){
     }
    }
    failures=0
-   if(current.gift&&!dirty&&!noteDraft.trim()&&!dlg.open&&waiting&&!gesture&&!$('studio').contains(document.activeElement))await next('')
+   if(current.gift&&!dirty&&!hasDraft()&&!dlg.open&&waiting&&!gesture&&!$('studio').contains(document.activeElement))await next('')
   }catch{failures=Math.min(3,failures+1)}finally{schedule()}
  }
  schedule()

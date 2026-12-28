@@ -151,7 +151,7 @@ test('all game controls initialize and work offline',async()=>{
  for(let shape=0;shape<4;shape++){
   for(let i=0;i<12;i++){
    const design={...initial(),shape},pieces=borderPieces(design,i)
-   assert.equal(pieces.length,borderSpots[shape].length);assert.ok(pieces.length>=5)
+   assert.equal(pieces.length,12)
    assert.ok(pieces.every(([,x,y])=>shapeInside(shape,x,y)))
    assert.equal(borderPieces({...design,items:pieces},i).length,0)
    const existing=pieces[0]
@@ -186,6 +186,17 @@ test('all game controls initialize and work offline',async()=>{
   }
  }
  assert.deepEqual(fruit.items,berries)
+ // Crowded switching must preserve every item and leave each center selectable.
+ for(let from=0;from<4;from++){
+  const items=[]
+  for(let x=58;x<=186;x+=16)for(let y=63;y<=151;y+=16)if(shapeInside(from,x,y))items.push([0,x,y])
+  for(let shape=0;shape<4;shape++){
+   const moved=reshapeItems({items,shape:from},shape)
+   assert.equal(new Set(moved.map(item=>item.slice(1,3).join())).size,items.length)
+   assert.ok(moved.every(([,x,y])=>shapeInside(shape,x,y)))
+   assert.deepEqual(reshapeItems({items:moved,shape},from),items)
+  }
+ }
  const afterBorder=stack.length;addBorder();assert.equal(stack.length,afterBorder)
  editAt(3);removeItem();assert.equal(d.items.length,11)
  $('undo').onclick();assert.equal(d.items.length,12)
@@ -248,6 +259,11 @@ test('all game controls initialize and work offline',async()=>{
  assert.equal(chosen.size,12)
  // Grab off-center and move both rows without disturbing toppings.
  change({shape:0,items:[],msg:'you'+String.fromCharCode(10)+'did it'})
+ // Icing mode owns the tap, even over an existing topping.
+ change({items:[[0,150,110]]})
+ cake.onpointerdown(ev(150,110));cake.onpointerup(ev(150,110));cake.onclick(ev(150,110))
+ assert.equal(tab,2);assert.equal(selected,-1);assert.deepEqual(d.icingPos,[150,110])
+ change({items:[],icingPos:null})
  const moves=stack.length
  cake.onpointerdown(ev(122,79));cake.onpointermove(ev(109,92));cake.onpointermove(ev(96,101))
  assert.equal(stack.length,moves)
@@ -327,10 +343,18 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  assert.equal(bea("$('who').textContent"),'From California, U.S.')
  bea('change({flavor:4,shape:1,msg:"great!",items:[[0,120,80,3],[2,100,90]]})')
  bea("moveIcing([109,105])")
+ const original=bea('JSON.stringify(d.items)')
+ bea("change({shape:2,items:reshapeItems(d,2)})")
+ bea=player('bea');await tick()
+ assert.equal(bea('d.shape'),2)
+ bea("change({shape:1,items:reshapeItems(d,1)})")
+ assert.equal(bea('JSON.stringify(d.items)'),original)
  bea=player('bea');await tick()
  assert.equal(bea('d.icingPos.join()'),'109,105')
  assert.equal(bea('d.flavor'),4);assert.equal(bea('d.shape'),1);assert.equal(bea('d.items[0][3]'),3);assert.equal(bea('d.msg'),'great!');assert.equal(bea('dirty'),true)
+ bea("share();const abandoned=bodyEl.children[0].children[0];abandoned.value='do not post';abandoned.oninput();close()")
  bea("$('send').onclick()")
+ assert.equal(bea('bodyEl.children[3].children[0].value'),'')
  assert.equal(bea('bodyEl.children[0].children[1].children[1].textContent'),'i ran!')
  bea("bodyEl.children[1].children[0].value='Nice!';bodyEl.children[1].children[0].oninput();bodyEl.children[5].children[0].onclick()")
  assert.equal(bea('dlg.open'),false)

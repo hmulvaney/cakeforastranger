@@ -1,6 +1,5 @@
 // Caveat Bold (Impallari Type, SIL OFL) provides natural letter shapes.
 // The mask is sculpted into round buttercream with a height field,
- // rather than looking like flat text printed on the cake.
 const glaze=[
  [[107,49,37],[158,86,61],[205,137,105]],
  [[139,32,69],[220,73,126],[247,147,179]],
@@ -70,13 +69,13 @@ function label(c,d){
  const ctx=c.getContext('2d'),palette=glaze[d.color]||glaze[1],k=c.width/240
  const shape=d.shape??0
  // Leave room for the sides of a decorated cake, in either editing order.
- const hasBorder=d.items.length>=4&&d.items.some(([,x,y])=>Math.abs(x-120)>=40&&y>=75&&y<=101)
- const maxWidth=(hasBorder?[82,68,58,86]:[108,80,58,110])[shape]*k
- const middle=(hasBorder?[88,87,88,87]:[86,89,88,87])[shape]
- const spacing=(hasBorder?[11,10,11,11]:[15,13,11,15])[shape]
+ const hasBorder=d.trim||d.items.length>=4&&d.items.some(([,x,y])=>Math.abs(x-120)>=34&&y<=109)
+ const maxWidth=(hasBorder?[78,66,49,84]:[108,80,58,110])[shape]*k
+ const middle=(hasBorder?[89,85,89,87]:[86,89,88,87])[shape]
+ const spacing=(hasBorder?[11,9,9,11]:[15,13,11,15])[shape]
  const layers=rows.map((row,index)=>{
   const text=row.trim()
-  let size=k*(rows.length===1?(hasBorder?[21,18,18,21]:[25,21,18,25])[shape]:spacing)
+  let size=k*(rows.length===1?(hasBorder?[20,16,15,19]:[25,21,18,25])[shape]:spacing)
   ctx.save();ctx.font=icingFont(size)
   const measured=ctx.measureText(text)
   if(measured.width>maxWidth)size*=maxWidth/measured.width

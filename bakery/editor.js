@@ -39,7 +39,8 @@ function updateItem(item){
 function moveItem(p){
  if(!inside(p)||selected<0)return
  const [id,x,y,...rest]=d.items[selected]
- if(x!==p[0]||y!==p[1])updateItem([id,...p,...rest])
+ if(x===p[0]&&y===p[1])return false
+ updateItem([id,...p,...rest]);return true
 }
 function resizeItem(step){
  const [id,x,y,s=2]=d.items[selected],size=s+step
@@ -51,23 +52,29 @@ function removeItem(){
  const items=d.items.filter((_,i)=>i!==selected)
  leaveEdit();change({items});beep(290);tray()
 }
+// Prefer the nearest clear spot. Keep crowded designs editable even when
+// there isn't space for every decoration at full size.
+function nearby([id,x,y,size],shape,others,copy=false){
+ const r=topRadius(id,size),margin=Math.ceil(.68*r)
+ const clearance=(u,v)=>others.reduce((gap,[i,a,b,s])=>Math.min(gap,
+  Math.hypot(a-u,b-v)/Math.min(24,r+topRadius(i,s))),Infinity)
+ let best=[x,y],score=clearance(x,y)
+ if(score>=.83)return best
+ for(const distance of (copy?[22,32,44,60,80]:[5,10,15,20,25,30])){
+  for(let i=0;i<12;i++){
+   const angle=i*Math.PI/6,u=Math.round(x+distance*Math.cos(angle)),v=Math.round(y+distance*Math.sin(angle))
+   if(!shapeInside(shape,u,v)||!shapeInside(shape,u-margin,v)||!shapeInside(shape,u+margin,v)||!shapeInside(shape,u,v+margin+1))continue
+   const gap=clearance(u,v)
+   if(gap>=.92)return [u,v]
+   if(gap>score){best=[u,v];score=gap}
+  }
+ }
+ return best
+}
 function copyItem(){
  if(selected<0||d.items.length>=64)return
- const [id,x,y,...rest]=d.items[selected]
- // Find a free spot nearby, with room to tap either copy.
- let spot,clearance=-1
- for(const r of [22,32,44,58,74,90,110]){
-  for(let i=0;i<12;i++){
-   const a=i*Math.PI/6,p=[Math.round(x+r*Math.cos(a)),Math.round(y+r*Math.sin(a))]
-   if(!inside(p))continue
-   const gap=Math.min(...d.items.map(([,u,v])=>Math.hypot(p[0]-u,p[1]-v)))
-   if(gap>clearance){spot=p;clearance=gap}
-   if(gap>=20)break
-  }
-  if(clearance>=20)break
- }
- if(!spot)return
- change({items:[...d.items,[id,...spot,...rest]]});beep();editAt(d.items.length-1)
+ const item=d.items[selected],spot=nearby(item,d.shape??0,d.items,true)
+ change({items:[...d.items,[item[0],...spot,...item.slice(3)]]});beep();editAt(d.items.length-1)
 }
 function editPanel(area){
  const [id,,,s=2]=d.items[selected],count=d.items.length
@@ -87,7 +94,7 @@ function editPanel(area){
  const actions=node('div','edit-actions')
  const copy=button('Copy',copyItem);copy.disabled=count>=64
  actions.append(button('Swap',()=>{swapping=true;tray()}),copy,button('Delete',removeItem,'remove-one'),button('Done',finishEdit,'edit-done'))
- area.append(header,scale,actions,node('div','edit-tip','Drag or tap a new spot to move.'))
+ area.append(header,scale,actions)
 }
 function previewTopping(item){
  const [id,x,y,s]=item
@@ -130,7 +137,7 @@ function bindEditor(){
   ignoreClick=false
   const p=coords(e),touch=e.pointerType==='touch',hit=hitTopping(p,touch)
   const text=hitIcing(p,touch)&&(tab===2||hit<0)
-  if(!text&&hit<0)return
+  if(!text&&(hit<0||tab===2&&icingFrame))return
   gesture={id:e.pointerId,hit,p,x:e.clientX,y:e.clientY,moved:false,frame:text?icingFrame:null}
   cake.setPointerCapture?.(e.pointerId)
  }
@@ -173,7 +180,7 @@ function bindEditor(){
   }
   if(a.moved){
    selected=a.hit
-   moveItem(a.dest);paintAll();beep(510)
+   if(moveItem(a.dest))beep(510);else paintAll()
   }
   editAt(a.hit)
  }
@@ -223,7 +230,7 @@ function bindEditor(){
 const borderSpots=[
  [[0,68],[28,70],[51,78],[60,89],[51,100],[28,107],[0,110]],
  [[19,71],[42,70],[58,79],[48,92],[30,101],[11,108]],
- [[0,66],[22,78],[52,82],[35,92],[34,106],[17,104],[0,103]],
+ [[0,66],[26,76],[53,82],[36,92],[35,107],[18,105],[0,103]],
  [[0,69],[26,69],[53,69],[53,87],[53,106],[26,106],[0,106]]
 ].map(half=>half.concat(half.filter(([x])=>x).reverse().map(([x,y])=>[-x,y]))
  .map(([x,y])=>[120+x,y]))
@@ -245,16 +252,23 @@ const anchors=new WeakMap()
 function reshapeItems(design,shape){
  const from=design.shape??0
  if(shape===from)return design.items
- return design.items.map(item=>{
+ const placed=[],free=[]
+ const result=design.items.map(item=>{
   const ref=anchors.get(item)||{item,shape:from}
-  if(shape===ref.shape)return ref.item
+  if(shape===ref.shape){placed.push(ref.item);return ref.item}
   const [id,x,y,...size]=ref.item
   const slot=borderSpots[ref.shape].findIndex(([u,v])=>x===u&&y===v)
   const point=slot>=0?borderSpots[shape][slot]:remapPoint(ref.item,ref.shape,shape)
   const next=[id,...point,...size]
+  if(slot<0)free.push(next);else placed.push(next)
   anchors.set(next,ref)
   return next
  })
+ for(const item of free){
+  const [x,y]=nearby(item,shape,placed)
+  item[1]=x;item[2]=y;placed.push(item)
+ }
+ return result
 }
 function addBorder(){
  const pieces=borderPieces(d,pick)
