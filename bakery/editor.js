@@ -238,6 +238,25 @@ function borderPieces(design,id){
  }
  return pieces
 }
+// Only rebuild an intact one-tap border. Once a piece has been moved,
+// removed or resized, keep the baker's individual decorations instead.
+function reshapeItems(design,shape){
+ const old=design.items
+ const moved=old.map(item=>fitTopping(item,shape))
+ if((design.shape??0)===shape)return moved
+ const count=borderSpots[design.shape??0].length
+ for(let start=0;start+count<=old.length;start++){
+  const id=old[start][0]
+  const ring=borderPieces({...design,items:[]},id)
+  if(!ring.every((piece,i)=>piece.every((v,j)=>old[start+i][j]===v)))continue
+  const others=moved.slice(0,start).concat(moved.slice(start+count))
+  const next=borderPieces({items:others,shape},id)
+  if(!next.length||others.length+next.length>64)return moved
+  others.splice(start,0,...next)
+  return others
+ }
+ return moved
+}
 function addBorder(){
  const pieces=borderPieces(d,pick)
  if(!pieces.length)return toast('No open spots along the edge.')

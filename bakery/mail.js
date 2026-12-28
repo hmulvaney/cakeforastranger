@@ -7,7 +7,11 @@ function stopPreviews(){
  cakeObserver?.disconnect()
  cakeObserver=null
 }
-dlg.onclose=()=>{if(!dlg.open)stopPreviews()}
+dlg.onclose=()=>{
+ if(dlg.open)return
+ stopPreviews()
+ if(current.done)next('')
+}
 function modal(title,...children){
  stopPreviews()
  $('heading').textContent=title;bodyEl.replaceChildren(...children)
@@ -56,7 +60,7 @@ async function api(payload){
  const r=await fetch('/bakery',{signal:AbortSignal.timeout(15000),...payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'}})
  if(!r.headers.get('content-type')?.includes('application/json'))throw Error('The bakery is unavailable. Please try again.')
  const res=await r.json()
- if(!r.ok)throw Error(res.error)
+ if(!r.ok)throw Object.assign(Error(res.error),{status:r.status})
  return res
 }
 async function check(){
@@ -66,12 +70,27 @@ async function check(){
  mail=r.mine;hasGift=r.gift;waiting=r.waiting;offlineError='';badge()
  }catch(e){offlineError=e.message}
 }
+function expireWin(){
+ current.expired=true
+ showWin()
+ if(dlg.open&&$('heading').textContent==='Ready to send?')$('send').onclick()
+ toast('This win has moved on. You can still save your cake.')
+}
 async function request(btn,payload,success){
  if(pendingRequest)return
  pendingRequest=true;btn.disabled=true;$('close').disabled=true
- const err=small('');err.role='alert';btn.after(err);bodyEl.inert=true
+ const err=btn.errorMessage??=small('')
+ err.role='alert';err.textContent='';btn.after(err);bodyEl.inert=true
  try{const result=await api(payload);await check();success(result)}
- catch(e){err.textContent=e.message;btn.disabled=false}
+ catch(e){
+  btn.disabled=false
+  if(e.status===409&&payload.action==='send'&&payload.id&&payload.id===current.id){
+   expireWin()
+  }else if(e.status===409&&payload.action==='claim'){
+   hasGift=false;badge()
+   modal('Already opened',p('Someone else just opened that cake.'),action('Back to My cakes',mailbox))
+  }else{err.textContent=e.message}
+ }
  finally{bodyEl.inert=false;pendingRequest=false;$('close').disabled=false}
 }
 dlg.oncancel=e=>{if(pendingRequest)e.preventDefault()}
@@ -115,8 +134,8 @@ async function start(){
  await next('',true)
 }
 function changeWin(){
- if(!dirty&&!current.id){beep();next();return}
- const choices=[p(dirty?'Your current decorations will be cleared.':'Ready to bake for someone else?'),action('Another stranger',()=>next()),button('Keep decorating',close,'link')]
+ if(!dirty&&!noteDraft.trim()&&!current.id){beep();next();return}
+ const choices=[p(noteDraft.trim()?'Your cake and note will be cleared.':dirty?'Your current decorations will be cleared.':'Ready to bake for someone else?'),action('Another stranger',()=>next()),button('Keep decorating',close,'link')]
  if(current.id&&!current.expired){
  const flag=button('Report win',()=>request(flag,{action:'report',id:current.id},()=>next()),'link')
  choices.push(flag)
@@ -192,11 +211,12 @@ $('send').onclick=()=>{
  })
  const parts=[review,noteWrap,locationPicker()]
  if(live)parts.push(ownWrap)
- if(!live)parts.push(small(offline?'Offline edition. Save this cake and share its code.':'Save this cake on this device.'))
+ if(current.expired)parts.push(small('This win is no longer available. Save the cake and note on this device.'))
+ else if(!live)parts.push(small(offline?'Offline edition. Save this cake and share its code.':'Save this cake on this device.'))
  const links=node('div','review-links')
  links.append(button('Keep decorating',close,'link'),button('Save image',()=>download(keepsake(current.win,d)),'link'))
  parts.push(send,links)
- modal(live?'Ready to send?':'Box up your cake',...parts)
+ modal(current.expired?'Save your cake?':live?'Ready to send?':'Box up your cake',...parts)
 }
 function view(m){
  if(!m.cake){
@@ -248,7 +268,7 @@ async function mailbox(){
  if(offline)parts.push(small('Offline edition · Saved on this device.'),button('Open a code',openTicket))
  else if(offlineError)parts.push(small(offlineError))
  if(hasGift)parts.push(action('Open a surprise cake',openGift))
- if(!mail.length&&!scrap.length)parts.push(p('Your cake box is empty.'),small(offline?'Finish a cake to save it here.':'Share a little win. When someone bakes for you, open it here in this browser.'))
+ if(!hasGift&&!offlineError&&!mail.length&&!scrap.length)parts.push(p('Your cake box is empty.'),small(offline?'Finish a cake to save it here.':'Share a little win. When someone bakes for you, open it here in this browser.'))
  const pending=new Map()
  const row=(m,text)=>{
  const b=button('',()=>view(m),'order'),s=node('span','',m.win)
@@ -297,9 +317,9 @@ if(!offline){
    const ticket=current.id
    if(ticket&&!pendingRequest&&!current.expired&&Date.now()-lastEdit<3*60000){
     const r=await api({action:'renew',id:ticket})
-    if(current.id===ticket&&!pendingRequest&&!r.renewed){current.expired=true;showWin();if(dlg.open&&$('heading').textContent==='Ready to send?')$('send').onclick();toast('This win has moved on. You can still save your cake.')}
+    if(current.id===ticket&&!pendingRequest&&!current.expired&&!r.renewed)expireWin()
    }
-   if(current.gift&&!dirty&&!dlg.open&&waiting)await next('')
+   if(current.gift&&!dirty&&!noteDraft.trim()&&!dlg.open&&waiting&&!gesture&&!$('studio').contains(document.activeElement))await next('')
   }catch{}finally{polling=false}
  },30000)
 }
@@ -347,4 +367,3 @@ function openTicket(){
  }))
  field.focus()
 }
-dlg.onclose=()=>{if(current.done&&!dlg.open)next('')}

@@ -159,6 +159,18 @@ test('all game controls initialize and work offline',async()=>{
   }
  }
  addBorder();assert.equal(d.items.length,12)
+ for(let from=0;from<4;from++){
+  for(let to=0;to<4;to++){
+   const fixed=[3,120,89]
+   const base={...initial(),shape:from,items:[fixed]}
+   const border=borderPieces(base,0)
+   const source={...base,items:[fixed,...border]}
+   const changed=reshapeItems(source,to)
+   assert.deepEqual(changed,[fixed,...borderPieces({...base,shape:to},0)])
+   const edited={...source,items:source.items.slice(0,-1)}
+   assert.deepEqual(reshapeItems(edited,to),edited.items.map(item=>fitTopping(item,to)))
+  }
+ }
  const afterBorder=stack.length;addBorder();assert.equal(stack.length,afterBorder)
  editAt(3);removeItem();assert.equal(d.items.length,11)
  $('undo').onclick();assert.equal(d.items.length,12)
@@ -313,4 +325,57 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  assert.equal(bea("bodyEl.children[2].children[0].children[0].className"),'cake-thumb')
  const carl=player('carl');await tick()
  assert.equal(carl('current.win'),'i swam')
+ // A win can disappear between review and send. Save this cake locally.
+ carl("change({msg:'nice swim!' });$('send').onclick();let note=bodyEl.children[1].children[0];note.value='well done';note.oninput()")
+ await call('bea',{action:'remove',id:carl('current.id')})
+ carl('bodyEl.children[4].onclick()');await tick()
+ assert.equal(carl('current.expired'),true)
+ assert.equal(carl('bodyEl.children[4].textContent'),'Save cake')
+ carl('bodyEl.children[4].onclick()')
+ assert.equal(carl('scrap[0].note'),'well done')
+ assert.equal(carl('JSON.parse(scrap[0].cake).msg'),'nice swim!')
+ assert.equal((await call('carl')).mine.length,0)
+ // Two players see the same surprise. Only the first can unwrap it.
+ await call('bea',{action:'send',cake})
+ const dana=player('dana');await tick()
+ await dana('mailbox()')
+ assert.equal(dana("bodyEl.children.some(el=>el.textContent==='Your cake box is empty.')"),false)
+ dana('openGift()')
+ assert.ok((await call('alex',{action:'claim'})).gift)
+ dana('bodyEl.children[2].onclick()');await tick()
+ assert.equal(dana('hasGift'),false)
+ assert.equal(dana("$('heading').textContent"),'Already opened')
+ assert.equal(dana("$('arrived').hidden"),true)
+ dana("close();$('send').onclick();let note=bodyEl.children[1].children[0];note.value='Still writing';note.oninput();close();changeWin()")
+ assert.equal(dana("$('heading').textContent"),'Switch wins?')
+ dana("close();$('send').onclick()")
+ assert.equal(dana('bodyEl.children[1].children[0].value'),'Still writing')
+})
+
+
+test('24 wins, 24 bakers, 24 thank-you slices with no crossed notes',async()=>{
+ db.exec('DELETE FROM orders')
+ const turns=Array.from({length:24},(_,i)=>i)
+ await Promise.all(turns.map(i=>share('guest'+i,'I finished book '+i)))
+ const matches=await Promise.all(turns.map(i=>match('baker'+i)))
+ assert.equal(new Set(matches.map(m=>m.id)).size,24)
+ assert.equal(await match('extra'),null)
+ await Promise.all(matches.map(async(m,i)=>{
+  const design={...cake,shape:i%4,flavor:i%8,color:i%12,icingPos:[110+i,90]}
+  const sent=await call('baker'+i,{action:'send',id:m.id,cake:design,note:'Hooray! '+m.win})
+  assert.ok(sent.ok)
+ }))
+ for(const i of turns){
+  const id='guest'+i
+  const {mine}=await call(id)
+  assert.equal(mine.length,1)
+  const [m]=mine
+  const baker=matches.findIndex(order=>order.id===m.id)
+  assert.equal(m.note,'Hooray! I finished book '+i)
+  assert.equal(JSON.parse(m.cake).shape,baker%4)
+  assert.ok((await call(id,{action:'thank',id:m.id})).ok)
+  const [sent]=(await call('baker'+baker)).mine
+  assert.equal(sent.id,m.id)
+  assert.equal(sent.thanked,1)
+ }
 })

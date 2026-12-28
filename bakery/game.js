@@ -101,7 +101,7 @@ function tray(){
  }else if(tab===3){
   tiles.classList.add('shapes')
   shapeNames.forEach((name,i)=>{
-   const b=named(button(name,()=>{if((d.shape??0)===i)return;beep();change({shape:i,items:d.items.map(item=>fitTopping(item,i))});tray()}),name)
+   const b=named(button(name,()=>{if((d.shape??0)===i)return;beep();change({shape:i,items:reshapeItems(d,i)});tray()}),name)
    b.prepend(shapeIcon(i,d.flavor));pressed(b,(d.shape??0)===i);tiles.append(b)
   })
   area.append(tiles)
