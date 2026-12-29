@@ -40,7 +40,7 @@ async function handle(req,env){
  UNION ALL
  SELECT id,win,origin,sender_place,note,cake,thanked,kind,0 AS mine,coalesce(sent_at,created) AS stamp
  FROM orders INDEXED BY sent WHERE baker=? AND hidden=0
- ) ORDER BY stamp DESC LIMIT 100`,id,id))
+ ) ORDER BY (mine=1 AND cake IS NULL) DESC, stamp DESC LIMIT 100`,id,id))
  const [state,inbox]=await env.DB.batch(queries)
  const {gift,waiting,resume}=state.results[0]
  return json({mine:inbox?.results||[],gift:!!gift,waiting:!!waiting,resume:!!resume},200,fresh?{'Set-Cookie':'__Host-bakery='+id.slice(6)+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000'}:{})

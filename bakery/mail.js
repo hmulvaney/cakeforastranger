@@ -110,7 +110,7 @@ function field(label,placeholder,n,value=''){
  wrap.append(input);return [wrap,input]
 }
 let mail=[],scrap=store.get('cakes',[]),hasGift=false,seen=store.get('seen',[]),offlineError='',noteDraft='',winDraft='',locationDraft
-let pendingRequest=false,waiting=false,renewAfter=0
+let opening,pendingRequest=false,waiting=false,renewAfter=0
 const surprise=()=>({gift:true,win:'A little cake, just because!'})
 const eventKey=m=>m.mine&&m.cake?'cake:'+m.id:m.thanked&&!m.mine?'slice:'+m.id:''
 const fresh=m=>!!eventKey(m)&&!seen.includes(eventKey(m))
@@ -156,7 +156,7 @@ async function request(btn,payload,success){
  pendingRequest=true;btn.disabled=true;$('close').disabled=true
  const err=btn.errorMessage??=small('')
  err.role='alert';err.textContent='';btn.after(err);bodyEl.inert=true
- try{const result=await api(payload);await check();success(result)}
+ try{if(opening)await opening;const result=await api(payload);await check();success(result)}
  catch(e){
   btn.disabled=false
   if(e.status===409&&payload.action==='send'&&payload.id&&payload.id===current.id){
@@ -175,6 +175,7 @@ function saveDraft(){
  if(!current.loading&&!current.done&&dirty)store.set('draft',{key:draftKey(current),win:current.win,design:d,anchors:d.items.map(item=>anchors.get(item))})
 }
 function reset(win,recover=false){
+ if(!current.loading)close()
  renewAfter=Date.now()+4*60000
  leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab='shape';pick=0;noteDraft=winDraft='';locationDraft=null;lastEdit=Date.now()
  const stored=recover?store.get('draft',null):null
@@ -196,11 +197,11 @@ function reset(win,recover=false){
    else{saveLocal({win:stored.win},design);toast('Your previous cake is saved in My cakes.')}
   }catch{}
  }
- showWin();paintAll();tray();close()
+ showWin();paintAll();tray()
 }
 async function next(ticket=current.id||'',recover=false){
  if(offline){reset({win:examples[ex=(ex+1)%examples.length]});return}
- current={loading:true,win:'Finding a stranger…'};showWin();close();$('studio').inert=true
+ current={loading:true,win:'Finding a stranger…'};showWin();if(!recover)close();$('studio').inert=true
  try{
  const r=await api({action:'match',id:ticket})
  reset(r.match||surprise(),recover)
@@ -214,9 +215,11 @@ async function start(){
  reset({win:examples[0]},true);return
  }
  $('studio').inert=true
- const state=await check(2)
+ opening=check(2)
+ const state=await opening
+ opening=null
  if(!state){reset({win:examples[0]},true);toast('Offline. Tap shuffle to reconnect.');return}
- if(!state.waiting&&state.resume===false){reset(surprise(),true);return}
+ if(!state.resume&&(!state.waiting||store.get('draft',null)?.key==='gift')){reset(surprise(),true);return}
  await next('',true)
 }
 const hasDraft=()=>noteDraft.trim()||winDraft.trim()||locationDraft?.trim()
@@ -231,7 +234,7 @@ function changeWin(){
 }
 $('next').onclick=changeWin
 function share(){
- const [wrap,input]=field('Your little win','i finally went to a movie alone!',70)
+ const [wrap,input]=field('Your little win','i finally went to a movie alone!',70,current.done?winDraft:'')
  const location=locationPicker()
  const submit=action(offline?'Make a win code':'Share my win',()=>{
  const win=input.value.trim().replace(/\s+/g,' ')
@@ -241,7 +244,8 @@ function share(){
  modal('Win shared!',p('Your cake will appear in My cakes.'),action('Keep baking',close))
  })
  })
- submit.disabled=true;input.oninput=()=>{submit.disabled=!input.value.trim()}
+ input.oninput=()=>{submit.disabled=!input.value.trim()}
+ input.oninput()
  const parts=[wrap,location,small(offline?'Send your code to another player with this game. Live matching needs the hosted bakery.':'A stranger will see your win and the location you choose.'),submit]
  if(offline){
  parts.push(button('Open a code',openTicket,'link'),button('Bake for this win',()=>{if(input.value.trim())reset({win:input.value.trim(),custom:true});else input.focus()},'link'))
@@ -411,8 +415,11 @@ function cakePreview(m,pending){
 }
 async function mailbox(){
  modal('My cakes',p('Opening the cake box…'))
- await check()
+ await (opening||check())
  if(!dlg.open||$('heading').textContent!=='My cakes')return
+ renderMailbox()
+}
+function renderMailbox(){
  const parts=[]
  if(offline)parts.push(small('Offline edition · Saved on this device.'),button('Open a code',openTicket))
  else if(offlineError)parts.push(small(offlineError))
@@ -420,7 +427,7 @@ async function mailbox(){
  if(!hasGift&&!offlineError&&!mail.length&&!scrap.length)parts.push(p('Your cake box is empty.'),small(offline?'Finish a cake to save it here.':'Share a little win. When someone bakes for you, open it here in this browser.'))
  const pending=new Map()
  const row=(m,text)=>{
- const b=button('',()=>view(m),'order'),s=node('span','',m.win)
+ const b=button('',()=>view(m.local?m:mail.find(x=>x.id===m.id)||m),'order'),s=node('span','',m.win)
  s.prepend(small((fresh(m)?'New! · ':'')+text))
  const art=node('i','order-art')
  art.append(cakePreview(m,pending)||icon(m.cake?'Gift':'Mail',40))
@@ -468,9 +475,16 @@ if(!offline){
   try{
    if(document.hidden||pendingRequest||current.loading)return
    const round=current
+   const previous=mail,hadGift=hasGift
    const state=await check()
    if(!state){failures=Math.min(3,failures+1);return}
    if(round!==current||pendingRequest)return
+   if(dlg.open&&$('heading').textContent==='My cakes'&&
+      (hadGift!==hasGift||previous.length!==mail.length||mail.some((m,i)=>m.id!==previous[i].id||!!m.cake!==!!previous[i].cake||m.thanked!==previous[i].thanked))){
+    const scroll=dlg.scrollTop
+    renderMailbox()
+    dlg.scrollTop=scroll
+   }
    const ticket=current.id
    if(ticket&&!current.expired){
     if(state.resume===false)expireWin()

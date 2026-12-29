@@ -36,7 +36,7 @@ h1{grid-area:logo;margin:0;width:100%;justify-self:center;min-width:0}
 #note:after{content:'';position:absolute;bottom:-9px;left:calc(50% - 8px);width:14px;height:14px;background:#fffdf3;transform:rotate(45deg);border:solid var(--ink);border-width:0 2px 2px 0;box-shadow:2px 2px #85456e}
 #note div{flex:1;min-width:0}
 #note>i canvas{width:43px!important;height:43px!important}
-#who{font:700 13px/1.2 "OpenAI Sans",Arial,sans-serif;color:var(--deep);display:block;margin-bottom:4px}
+#who{overflow-wrap:anywhere;font:700 13px/1.2 "OpenAI Sans",Arial,sans-serif;color:var(--deep);display:block;margin-bottom:4px}
 #win{font-size:clamp(15px,1.65vw,18px);line-height:1.2;display:block;overflow-wrap:anywhere}
 #next{background:none;border:none;box-shadow:none;padding:0;min-width:32px}
 #next:hover{transform:rotate(20deg)}

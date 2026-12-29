@@ -16,8 +16,8 @@ $('audio').onclick=()=>{sound=!sound;store.set('sound',sound);volume();beep()}
 const examples=['i ran my first mile without stopping!','my barista finally asked if i wanted my usual','i went to the movies alone for the first time','i kept my plant alive for a whole year!','i finally folded the laundry on my chair','i got my dream job today!!','i made a new friend in a new city','i passed my driving test on my third try!','i sent the email i was scared to send']
 let current={win:'Finding a stranger…',loading:true},ex=0,d=initial(),stack=[],ahead=[],tab='shape',pick=0,dirty=false,lastEdit=Date.now()
 function showWin(){
- $('win').classList.toggle('long',current.win.length>44)
  $('who').textContent=current.done?'Finished cake':current.loading?'The bakery':current.expired?'This win is no longer available':current.gift?'For the next stranger':current.custom?'A win to celebrate':current.id||current.ticket?'From '+placeText(current.origin):'Practice round'
+ $('win').classList.toggle('long',current.win.length>44||$('who').textContent.length>26)
  $('win').textContent=current.gift||current.loading?current.win:'“'+current.win+'”'
  $('send').lastChild.textContent=current.expired?'Save cake':current.id||current.gift?'Send cake':'Finish cake'
  $('send').disabled=$('next').disabled=!!current.loading
@@ -46,10 +46,14 @@ $('redo').onclick=()=>historyStep(ahead,stack)
 $('clear').onclick=()=>{leaveEdit();beep(370);change({items:[],msg:'',trim:false});tray()}
 const pressed=(b,v)=>b.setAttribute('aria-pressed',String(v))
 const named=(b,t)=>{b.title=t;b.setAttribute('aria-label',t);return b}
-// Keep the Worker’s two-line limit. Fit whole words when possible and
-// never cut a surrogate pair at the edge of a line.
+// Keep joined emoji and accents together at line breaks.
+const graphemes=Intl.Segmenter&&new Intl.Segmenter()
+function boundary(str,i){
+ if(i>=str.length)return str.length
+ return graphemes?graphemes.segment(str).containing(i).index:i-Number(/[\uDC00-\uDFFF]/.test(str[i]))
+}
 function icingLines(value){
- const cut=str=>str.slice(0,16).replace(/[\uD800-\uDBFF]$/,'')
+ const cut=str=>str.slice(0,boundary(str,16))
  const lines=value.split('\n')
  if(lines.length>1)return lines.slice(0,2).map(cut).join('\n')
  if(value.length<=16)return value
@@ -121,6 +125,11 @@ function tray(){
   input.oninput=e=>{
    if(e?.isComposing)return
    const raw=input.value,v=icingLines(raw)
+   // Refuse an insertion that would erase the end of the existing message.
+   if(d.msg&&v.length<raw.length&&raw.length>d.msg.length&&v.length<=d.msg.length){
+    const caret=Math.max(0,(input.selectionStart??raw.length)-(raw.length-d.msg.length))
+    input.value=d.msg;input.setSelectionRange?.(caret,caret);toast('The icing is full.');return
+   }
    if(v!==raw){
     const caret=input.selectionStart??raw.length
     input.value=v
@@ -196,11 +205,11 @@ function keepsake(win,design,place=''){
  let rows=[win];if(ctx.measureText(win).width>750){
  let n=Math.floor(win.length/2),m=win.lastIndexOf(' ',n),a=win.indexOf(' ',n)
  if(a!==-1&&a-n<n-m)m=a
- if(m<0||Math.abs(m-n)>10)m=n
+ if(m<0||Math.abs(m-n)>10)m=boundary(win,n)
  rows=[win.slice(0,m),win.slice(m).trim()]}
  rows.forEach((s,i)=>ctx.fillText(s,480,rows.length===1?139:120+38*i,770))
  ctx.font='bold 21px OpenAI Sans, Arial, sans-serif';ctx.fillText(place?'Baked in '+placeText(place)+'  ♥  A Cake for a Stranger':'A Cake for a Stranger',480,785,820)
- c.className='card';c.setAttribute('aria-label','A cake celebrating '+win);return c
+ c.className='card';c.setAttribute('aria-label','A cake celebrating '+win+(design.msg?' — '+design.msg:''));return c
 }
 function download(c){
  const a=node('a');a.download='a-little-win.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove()

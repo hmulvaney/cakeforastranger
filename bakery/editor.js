@@ -214,6 +214,7 @@ function bindEditor(){
   if((e.ctrlKey||e.metaKey)&&key.toLowerCase()==='z'){
    e.preventDefault();if(e.shiftKey)historyStep(ahead,stack);else historyStep(stack,ahead);return
   }
+  if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
   if((key==='['||key===']')&&d.items.length){
    e.preventDefault();editAt(selected<0?d.items.length-1:(selected+(key==='['?-1:1)+d.items.length)%d.items.length);return
   }
