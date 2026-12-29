@@ -2,7 +2,7 @@ const offline=false
 const dlg=$('dialog'),bodyEl=$('body')
 const close=()=>dlg.close()
 $('close').onclick=close
-let cakeObserver,stopReveal
+let cakeObserver,stopReveal,viewingWin
 function stopPreviews(){
  stopReveal?.()
  cakeObserver?.disconnect()
@@ -14,7 +14,7 @@ dlg.onclose=()=>{
  if(current.done)next('')
 }
 function modal(title,...children){
- stopPreviews()
+ stopPreviews();viewingWin=null
  $('heading').textContent=title;bodyEl.replaceChildren(...children)
  if(!dlg.open)dlg.showModal()
  dlg.scrollTop=0;beep(560)
@@ -51,7 +51,7 @@ function locationPicker(forCake=false){
  }
  function choose(code){
   input.value=code?placeText(code):''
-  edited();hide()
+  edited();hide();input.blur?.()
  }
  function show(text){
   hide()
@@ -79,7 +79,7 @@ function locationPicker(forCake=false){
   if(e.key==='Enter'){
    e.preventDefault()
    if(active>=0)menu.children[active].click()
-   else hide()
+   else{hide();input.blur?.()}
    return
   }
   if(!['ArrowDown','ArrowUp'].includes(e.key))return
@@ -125,23 +125,27 @@ function badge(){
  $('arrived').textContent=arrival?(arrival.mine?'A cake arrived for you!':'A stranger sent you a slice!'):hasGift?'Open a surprise cake':''
  $('arrived').onclick=arrival?()=>view(arrival):openGift
 }
-async function api(payload){
+async function api(payload,receipt){
  if(offline)throw Error('The downloadable bakery works offline.')
- const r=await fetch('/bakery',{signal:AbortSignal.timeout(15000),...payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'}})
+ const r=await fetch('/bakery',{signal:AbortSignal.timeout?.(payload?15000:5000),...payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)} :{cache:'no-store',headers:receipt?{'X-Cake-Receipt':receipt}:{}}})
  if(!r.headers.get('content-type')?.includes('application/json'))throw Error('The bakery is unavailable. Please try again.')
  const res=await r.json()
  if(!r.ok)throw Object.assign(Error(res.error),{status:r.status})
  return res
 }
 // Retry only a safe read at startup. Never replay a send or a claim.
-async function check(retries=0){
+let lastRead=0
+async function check(retries=0,receipt){
  if(offline)return
+ const read=++lastRead
  for(let attempt=0;attempt<=retries;attempt++){
   try{
-   const r=await api()
+   const r=await api(undefined,receipt)
+   if(read!==lastRead)return
    mail=r.mine;hasGift=r.gift;waiting=r.waiting;offlineError='';badge()
    return r
   }catch(e){
+   if(read!==lastRead)return
    offlineError=e.message
    if(attempt===retries||(e.status&&e.status<500&&e.status!==429))return
    const delay=(450+Math.random()*1050)*2**attempt
@@ -152,7 +156,13 @@ async function check(retries=0){
 function expireWin(){
  current.expired=true
  showWin()
- if(dlg.open&&$('heading').textContent==='Ready to send?')$('send').onclick()
+ if(dlg.open&&$('heading').textContent==='Ready to send?'){
+  const prev=document.activeElement
+  const field=prev?.id==='location'?'location':prev?.id==='note-draft'?'note-draft':null
+  const caret=prev?.selectionStart
+  $('send').onclick()
+  if(field){$(field)?.focus();$(field)?.setSelectionRange(caret,caret)}
+ }
  toast('This win has moved on. You can still save your cake.')
 }
 // Keep only an unconfirmed attempt in memory. Never retry a POST automatically.
@@ -169,15 +179,18 @@ async function request(btn,payload,success){
    const contents=JSON.stringify(payload)
    if(attempts.get(kind)?.contents!==contents)attempts.set(kind,{contents,id:crypto.randomUUID()})
    payload.requestId=attempts.get(kind).id
+   if(kind==='send')saveDraft(payload.requestId)
   }
   const result=await api(payload)
   attempts.delete(kind)
+  if(kind==='send')clearDraft()
+  if(kind==='claim'){hasGift=false;badge()}
   await check()
   success(result)
  }
  catch(e){
   btn.disabled=false
-  if(e.status&&e.status<500)attempts.delete(kind)
+  if(e.status&&e.status<500){attempts.delete(kind);if(kind==='send')saveDraft()}
   if(e.status===409&&payload.action==='send'&&payload.id&&payload.id===current.id){
    expireWin()
   }else if(e.status===409&&payload.action==='claim'){
@@ -185,20 +198,31 @@ async function request(btn,payload,success){
    modal('Already opened',p('Someone else just opened that cake.'),action('Back to My cakes',mailbox))
   }else{err.textContent=attempts.has(kind)?'Couldn’t confirm. Retry here or check My cakes.':e.message}
  }
- finally{bodyEl.inert=false;pendingRequest=false;$('close').disabled=false}
+ finally{
+  bodyEl.inert=false;pendingRequest=false;$('close').disabled=false
+  if(btn.isConnected&&!btn.disabled)btn.focus()
+ }
 }
 dlg.oncancel=e=>{if(pendingRequest)e.preventDefault()}
 // Store a single unfinished cake on this device, never the private note or a submitted win.
 const draftKey=w=>w.id?'win:'+w.id:w.gift?'gift':'practice:'+w.win
-function saveDraft(){
- if(!current.loading&&!current.done&&dirty)store.set('draft',{key:draftKey(current),win:current.win,design:d,anchors:d.items.map(item=>anchors.get(item))})
+// A background tab may finish loading after another tab has saved a newer draft.
+let revision
+function clearDraft(){
+ if(revision&&store.get('draft',null)?.revision===revision)store.set('draft',null)
+ revision=null
+}
+function saveDraft(receipt){
+ if(current.loading||current.done||(!dirty&&!receipt))return
+ revision=Date.now()+'-'+Math.random()
+ store.set('draft',{key:draftKey(current),win:current.win,design:d,receipt,revision,anchors:d.items.map(item=>anchors.get(item))})
 }
 function reset(win,recover=false){
  if(!current.loading)close()
  renewAfter=Date.now()+4*60000
  leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab='shape';pick=0;noteDraft=winDraft='';locationDraft=null;lastEdit=Date.now()
  const stored=recover?store.get('draft',null):null
- store.set('draft',null)
+ if(!recover)clearDraft()
  if(stored){
   try{
    const {design}=decodeTicket(encodeTicket(stored.win,stored.design))
@@ -211,12 +235,19 @@ function reset(win,recover=false){
      if(Number.isInteger(ref?.shape)&&shapeNames[ref.shape]&&Array.isArray(pt)&&pt[0]===item[0]&&pt[3]===item[3]&&
         Number.isInteger(pt[1])&&Number.isInteger(pt[2])&&shapeInside(ref.shape,pt[1],pt[2]))anchors.set(item,ref)
     })
-    saveDraft();toast('Your unfinished cake is back!')
+    revision=stored.revision;if(!revision)saveDraft();toast('Your unfinished cake is back!')
    }
-   else{saveLocal({win:stored.win},design);toast('Your previous cake is saved in My cakes.')}
+   else{saveLocal({win:stored.win},design);store.set('draft',null);toast('Your previous cake is saved in My cakes.')}
   }catch{}
  }
  showWin();paintAll();tray()
+}
+function disconnected(recover){
+ const saved=recover&&store.get('draft',null)
+ if(saved?.key==='gift')reset(surprise(),true)
+ else if(saved?.key?.startsWith('win:'))reset({id:saved.key.slice(4),win:saved.win},true)
+ else reset({win:examples[ex=(ex+1)%examples.length]},recover)
+ toast(saved?'Connection lost. Your draft is here.':'Offline. Tap shuffle to reconnect.')
 }
 async function next(ticket=current.id||'',recover=false){
  if(offline){reset({win:examples[ex=(ex+1)%examples.length]});return}
@@ -225,7 +256,7 @@ async function next(ticket=current.id||'',recover=false){
  const r=await api({action:'match',id:ticket})
  reset(r.match||surprise(),recover)
  }catch(e){
- reset({win:examples[0]},recover);toast('Connection lost. Practice here or tap shuffle to reconnect.')
+ disconnected(recover)
  }
 }
 async function start(){
@@ -234,10 +265,18 @@ async function start(){
  reset({win:examples[0]},true);return
  }
  $('studio').inert=true
- opening=check(2)
+ const saved=store.get('draft',null)
+ const read=()=>check(1,saved?.receipt)
+ // Serialize the initial cookie-setting read across simultaneously opened tabs.
+ try{opening=globalThis.navigator?.locks?.request('bakery-start',read).catch(read)??read()}
+ catch{opening=read()}
  const state=await opening
  opening=null
- if(!state){reset({win:examples[0]},true);toast('Offline. Tap shuffle to reconnect.');return}
+ if(!state)return disconnected(true)
+ if(state.confirmed&&state.confirmed===saved?.receipt){
+  revision=saved.revision;clearDraft()
+  toast('Your cake was sent. Find it in My cakes.')
+ }
  if(!state.resume&&(!state.waiting||store.get('draft',null)?.key==='gift')){reset(surprise(),true);return}
  await next('',true)
 }
@@ -275,7 +314,7 @@ function share(){
 $('share').onclick=share
 function saveLocal(w,design,note='',sender_place=''){
  const c={win:w.win,cake:JSON.stringify(design),note,sender_place,local:true}
- scrap=[c,...scrap.filter(x=>x.cake!==c.cake||x.win!==c.win)].slice(0,30);store.set('cakes',scrap)
+ scrap=[c,...store.get('cakes',scrap).filter(x=>x.cake!==c.cake||x.win!==c.win)].slice(0,30);store.set('cakes',scrap)
 }
 function confetti(){
  const shower=node('div','shower');bodyEl.append(shower)
@@ -297,8 +336,8 @@ function finished(result={},place=''){
  summary.append(card,small(message))
  const parts=[summary,action(offline?'Bake another':'Bake for another stranger',()=>next()),button('Save image',()=>download(card),'link')]
  if(offline)parts.splice(1,0,button('Get cake code',()=>ticket(win,design,note,place)))
- if(live&&!result.shared)parts.push(button('Share my own win',share,'link'))
- dirty=false;store.set('draft',null);current={win,done:true};showWin();$('send').lastChild.textContent=offline?'Bake another':'Bake for another'
+ if(!result.shared&&(live||current.expired&&winDraft.trim()))parts.push(button('Share my own win',share,'link'))
+ dirty=false;clearDraft();current={win,done:true};showWin();$('send').lastChild.textContent=offline?'Bake another':'Bake for another'
  modal(gift?'Cake boxed up!':live?'Cake delivered!':'Cake complete!',...parts)
  confetti()
 }
@@ -312,6 +351,7 @@ $('send').onclick=()=>{
  caption.append(small(current.gift?'For the next stranger':live?'Celebrating':'Your cake'),node('strong','',current.win))
  review.append(picture,caption)
  const [noteWrap,note]=field('Add a note (optional)','so happy for you ♡',160,noteDraft)
+ note.id='note-draft'
  note.oninput=()=>{noteDraft=note.value;lastEdit=Date.now()}
  const [ownWrap,own]=field('Your win (optional)','i ran my first mile!',70,winDraft)
  own.oninput=()=>{winDraft=own.value;lastEdit=Date.now()}
@@ -323,7 +363,7 @@ $('send').onclick=()=>{
  })
  const parts=[review,noteWrap,location]
  if(live)parts.push(ownWrap)
- if(current.expired)parts.push(small('This win is no longer available. Save the cake and note on this device.'))
+ if(current.expired)parts.push(small(winDraft.trim()?'Save this cake, then choose Share my own win to post your draft.':'This win is no longer available. Save the cake and note on this device.'))
  else if(!live)parts.push(small(offline?'Offline edition. Save this cake and share its code.':'Save this cake on this device.'))
  const links=node('div','review-links')
  links.append(button('Keep decorating',close,'link'),button('Save image',()=>{if(location.read())download(keepsake(current.win,d,location.value))},'link'))
@@ -389,10 +429,10 @@ function revealCard(card,design){
 function view(m){
  if(!m.cake){
  const cancel=button('Withdraw win',()=>request(cancel,{action:'remove',id:m.id},mailbox),'link')
- modal('Waiting for a baker',p(m.win),small('Your cake will appear here when it’s ready.'),cancel);return
+ modal('Waiting for a baker',p(m.win),small('Your cake will appear here when it’s ready.'),cancel);viewingWin=m.id;return
  }
  const firstOpen=fresh(m)
- if(firstOpen){seen=[eventKey(m),...seen].slice(0,250);store.set('seen',seen);badge()}
+ if(firstOpen){seen=[eventKey(m),...store.get('seen',seen)].slice(0,250);store.set('seen',seen);badge()}
  const design=JSON.parse(m.cake),c=keepsake(m.win,design,m.sender_place)
  const {stage,play}=revealCard(c,design),parts=[stage]
  if(m.sender_place)parts.push(small('Baked in '+placeText(m.sender_place)))
@@ -440,6 +480,7 @@ async function mailbox(){
  renderMailbox()
 }
 function renderMailbox(){
+ scrap=store.get('cakes',scrap)
  const parts=[]
  if(offline)parts.push(small('Offline edition · Saved on this device.'),button('Open a code',openTicket))
  else if(offlineError)parts.push(small(offlineError))
@@ -475,6 +516,9 @@ $('mail').onclick=mailbox
 $('help').onclick=()=>modal('How to play',p('Decorate a cake for someone’s win. Add a note if you like.'),p(offline?'Use a win code to bake for a friend. They can open your cake code under My cakes. This edition has no live queue.':'No one waiting? Your cake goes to the next stranger.'),p(offline?'Practice cakes stay on this device.':'Share your own win, then check My cakes in this browser. Send a slice back as thanks.'),small('Tap any topping to edit it. Drag it or tap a new spot to move it. Use shuffle to switch or report a win.'),action('Let’s bake!',close))
 start()
 if(!offline){
+ globalThis.addEventListener?.('storage',e=>{
+  if(e.key==='bakery:seen'){seen=store.get('seen',[]);badge()}
+ })
  $('share-site').hidden=false
  $('share-site').onclick=async()=>{
   const url=location.origin+'/'
@@ -505,19 +549,23 @@ if(!offline){
     renderMailbox()
     dlg.scrollTop=scroll
    }
+   if(dlg.open&&viewingWin){
+    const arrived=mail.find(m=>m.id===viewingWin)
+    if(arrived?.cake)view(arrived)
+    else if(!arrived)renderMailbox()
+   }
    const ticket=current.id
    if(ticket&&!current.expired){
-    if(state.resume===false)expireWin()
+    if(!state.resume||state.reservation&&state.reservation!==ticket)expireWin()
     else if(Date.now()>=renewAfter&&Date.now()-lastEdit<3*60000){
      const r=await api({action:'renew',id:ticket})
-     if(round===current&&!pendingRequest){
-      if(!r.renewed)expireWin()
-      else renewAfter=Date.now()+4*60000
-     }
+     if(round!==current||pendingRequest)return
+     if(!r.renewed)expireWin()
+     else renewAfter=Date.now()+4*60000
     }
    }
    failures=0
-   if(current.gift&&!dirty&&!hasDraft()&&!dlg.open&&waiting&&!gesture&&!$('studio').contains(document.activeElement))await next('')
+   if(current.gift&&!dirty&&!store.get('draft',null)&&!hasDraft()&&!dlg.open&&waiting&&!gesture&&!$('studio').contains(document.activeElement))await next('')
   }catch{failures=Math.min(3,failures+1)}finally{schedule()}
  }
  schedule()
@@ -529,7 +577,7 @@ function encodeTicket(win,c,note="",origin=""){
 }
 function decodeTicket(text){
  const s=text.trim()
- if(!s.startsWith('CAKE1-')||s.length>3000)throw Error()
+ if(!s.startsWith('CAKE1-')||s.length>5000)throw Error()
  const [win,a,note="",origin=""]=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.slice(6)),x=>x.charCodeAt(0))))
  if(typeof win!=='string'||!win.trim()||win.length>70)throw Error()
  if(!validPlace(origin)||typeof note!=='string'||note.length>160)throw Error();if(!a)return {win,ticket:true,origin}

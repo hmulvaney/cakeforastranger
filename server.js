@@ -31,7 +31,7 @@ async function handle(req,env){
  const flags=db(`SELECT
  EXISTS(SELECT 1 FROM orders WHERE kind='gift' AND owner='' AND hidden=0 AND baker<>?) AS gift,
  EXISTS(SELECT 1 FROM orders INDEXED BY ready_wins WHERE owner<>? AND hidden=0 AND baker IS NULL AND coalesce(hold_until,0)<=?) AS waiting,
- EXISTS(SELECT 1 FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL) AS resume`,id,id,now,id,now)
+ (SELECT id FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL LIMIT 1) AS resume`,id,id,now,id,now)
  const queries=[flags]
  // Separate owner and baker lookups so the planner can't scan the global queue.
  if(!fresh)queries.push(db(`SELECT id,win,origin,sender_place,note,cake,thanked,kind,mine FROM (
@@ -41,9 +41,13 @@ async function handle(req,env){
  SELECT id,win,origin,sender_place,note,cake,thanked,kind,0 AS mine,coalesce(sent_at,created) AS stamp
  FROM orders INDEXED BY sent WHERE baker=? AND hidden=0
  ) ORDER BY (mine=1 AND cake IS NULL) DESC, stamp DESC LIMIT 100`,id,id))
- const [state,inbox]=await env.DB.batch(queries)
+ const receipt=req.headers.get('X-Cake-Receipt')
+ if(receipt)queries.push(db('SELECT 1 FROM orders WHERE delivery=? AND baker=?',receipt,id))
+ const results=await env.DB.batch(queries)
+ const state=results[0],inbox=fresh?null:results[1]
+ const confirmed=receipt&&results.at(-1).results.length>0
  const {gift,waiting,resume}=state.results[0]
- return json({mine:inbox?.results||[],gift:!!gift,waiting:!!waiting,resume:!!resume},200,fresh?{'Set-Cookie':'__Host-bakery='+id.slice(6)+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000'}:{})
+ return json({mine:inbox?.results||[],gift:!!gift,waiting:!!waiting,resume:!!resume,...(resume?{reservation:resume}:{}),...(confirmed?{confirmed:receipt}:{})},200,fresh?{'Set-Cookie':'__Host-bakery='+id.slice(6)+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000'}:{})
  }
  if(req.method!=='POST'||req.headers.get('origin')!==url.origin||req.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||(!key&&!signed))return problem('Reload the bakery to reconnect.',403)
  if(Number(req.headers.get('content-length')||0)>6000)return problem('Too large',413)
