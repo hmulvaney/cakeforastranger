@@ -151,20 +151,35 @@ function expireWin(){
  if(dlg.open&&$('heading').textContent==='Ready to send?')$('send').onclick()
  toast('This win has moved on. You can still save your cake.')
 }
+// Keep only an unconfirmed attempt in memory. Never retry a POST automatically.
+const attempts=new Map()
 async function request(btn,payload,success){
  if(pendingRequest)return
  pendingRequest=true;btn.disabled=true;$('close').disabled=true
  const err=btn.errorMessage??=small('')
  err.role='alert';err.textContent='';btn.after(err);bodyEl.inert=true
- try{if(opening)await opening;const result=await api(payload);await check();success(result)}
+ const kind=payload.action
+ try{
+  if(opening)await opening
+  if(kind==='send'||kind==='share'){
+   const contents=JSON.stringify(payload)
+   if(attempts.get(kind)?.contents!==contents)attempts.set(kind,{contents,id:crypto.randomUUID()})
+   payload.requestId=attempts.get(kind).id
+  }
+  const result=await api(payload)
+  attempts.delete(kind)
+  await check()
+  success(result)
+ }
  catch(e){
   btn.disabled=false
+  if(e.status&&e.status<500)attempts.delete(kind)
   if(e.status===409&&payload.action==='send'&&payload.id&&payload.id===current.id){
    expireWin()
   }else if(e.status===409&&payload.action==='claim'){
    hasGift=false;badge()
    modal('Already opened',p('Someone else just opened that cake.'),action('Back to My cakes',mailbox))
-  }else{err.textContent=e.message}
+  }else{err.textContent=attempts.has(kind)?'Couldn’t confirm. Retry here or check My cakes.':e.message}
  }
  finally{bodyEl.inert=false;pendingRequest=false;$('close').disabled=false}
 }

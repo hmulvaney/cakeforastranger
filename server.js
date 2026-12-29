@@ -59,12 +59,17 @@ async function handle(req,env){
  if(Math.random()<.025)await db('DELETE FROM limits WHERE bucket<?',bucket-3).run()
  if(action==='match'){
  // Restore an existing reservation or atomically take the next available win.
- // Let SQLite walk the ready index instead of shuffling every waiting order.
+ // Compare the oldest new win with the next expired hold. Both use ready_wins.
+ const ready="FROM orders INDEXED BY ready_wins WHERE hidden=0 AND baker IS NULL AND owner<>? AND id<>?"
  const take=db(`UPDATE orders SET held_by=?,hold_until=? WHERE id=coalesce(
  (SELECT id FROM orders WHERE held_by=? AND hold_until>? AND hidden=0 AND baker IS NULL LIMIT 1),
- (SELECT id FROM orders INDEXED BY ready_wins WHERE hidden=0 AND baker IS NULL AND owner<>? AND id<>?
- AND coalesce(hold_until,0)<=? ORDER BY coalesce(hold_until,0),created LIMIT 1))
- RETURNING id,win,origin`,id,expires,id,now,id,ticket,now)
+ (SELECT id FROM (
+  SELECT * FROM (SELECT id,created ${ready} AND coalesce(hold_until,0)=0 ORDER BY created LIMIT 1)
+  UNION ALL
+  SELECT * FROM (SELECT id,created ${ready} AND coalesce(hold_until,0)>0 AND coalesce(hold_until,0)<=?
+    ORDER BY coalesce(hold_until,0),created LIMIT 1)
+ ) ORDER BY created LIMIT 1))
+ RETURNING id,win,origin`,id,expires,id,now,id,ticket,id,ticket,now)
  if(!ticket)return json({match:await take.first()})
  const [,match]=await env.DB.batch([
  db('UPDATE orders SET held_by=NULL,hold_until=NULL WHERE held_by=? AND id=?',id,ticket),take])
@@ -81,26 +86,41 @@ async function handle(req,env){
  }
  if(action==='share'||action==='send'){
  if(!safe(win)||win.length>70||(action==='share'&&!win.trim()))return problem('Share a kind win under 71 characters, without links or contact details.')
- const statements=[],delivery=crypto.randomUUID()
+ // The same form submission can be retried if the response was lost.
+ const receipt=body.requestId??crypto.randomUUID()
+ if(typeof receipt!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt))return problem('Please reopen the form.')
+ const joint=action==='send'&&!!win.trim()
+ // Only a newly delivered cake may enqueue a win. Use a temporary delivery
+ // marker inside the atomic batch, then replace it with the stable receipt.
+ const statements=[],delivery=joint?crypto.randomUUID():receipt
  if(action==='send'){
  if(!valid(cake)||!safe(note)||note.length>160)return problem('Check your icing and note. Be kind and leave out contact details and links.')
  const {flavor,trim,msg,color,items}=cake
  const design=JSON.stringify({flavor,trim,msg,color,items,...(cake.shape===undefined?{}:{shape:cake.shape}),...(cake.icingPos?{icingPos:cake.icingPos}:{})})
  if(ticket)statements.push(db(`UPDATE orders SET delivery=?,baker=?,cake=?,note=?,sender_place=?,sent_at=?,held_by=NULL,hold_until=NULL
- WHERE id=? AND owner<>? AND held_by=? AND hold_until>? AND baker IS NULL AND hidden=0`,delivery,id,design,note.trim(),place,now,ticket,id,id,now))
+ WHERE id=? AND owner<>? AND held_by=? AND hold_until>? AND baker IS NULL AND hidden=0
+ AND NOT EXISTS(SELECT 1 FROM orders WHERE delivery=?)`,delivery,id,design,note.trim(),place,now,ticket,id,id,now,receipt))
  else statements.push(db(`INSERT INTO orders(id,owner,win,created,baker,cake,kind,note,sender_place,sent_at,delivery)
  SELECT ?,'','A little cake, just because!',?,?,?,'gift',?,?,?,? WHERE
- (SELECT COUNT(*) FROM orders INDEXED BY sent WHERE baker=? AND kind='gift' AND owner='' AND hidden=0)<10`,
- crypto.randomUUID(),now,id,design,note.trim(),place,now,delivery,id))
+ (SELECT COUNT(*) FROM orders INDEXED BY sent WHERE baker=? AND kind='gift' AND owner='' AND hidden=0)<10 AND NOT EXISTS(SELECT 1 FROM orders WHERE delivery=?)`,
+ crypto.randomUUID(),now,id,design,note.trim(),place,now,delivery,id,receipt))
  }
  if(win.trim()){
  statements.push(db(`INSERT INTO orders(id,owner,win,created,origin) SELECT ?,?,?,?,? WHERE
- ${action==='send'?'EXISTS (SELECT 1 FROM orders WHERE delivery=?) AND ':''}(SELECT count(*) FROM orders INDEXED BY inbox WHERE owner=? AND hidden=0 AND baker IS NULL)<5`,
- crypto.randomUUID(),id,win.trim().replace(/\s+/g,' '),now,place,...(action==='send'?[delivery]:[]),id))
+ ${action==='send'?'EXISTS (SELECT 1 FROM orders WHERE delivery=?) AND ':''}(SELECT count(*) FROM orders INDEXED BY inbox WHERE owner=? AND hidden=0 AND baker IS NULL)<5 ON CONFLICT(id) DO NOTHING`,
+ receipt,id,win.trim().replace(/\s+/g,' '),now,place,...(action==='send'?[delivery]:[]),id))
  }
+ if(joint)statements.push(db('UPDATE orders SET delivery=? WHERE delivery=?',receipt,delivery))
  const results=await env.DB.batch(statements)
- if(!results[0].meta.changes)return action==='share'?problem('You already have five wins waiting. Check My cakes.',429):problem(ticket?'That win is no longer available. Save your cake or try another stranger.':'Ten of your cakes are still waiting. Come back after someone opens one.',409)
- return json({ok:true,shared:!!win.trim()&&!!results.at(-1).meta.changes})
+ if(!results[0].meta.changes){
+  if(body.requestId){
+   const shared=!!win.trim()&&!!await db('SELECT 1 FROM orders WHERE id=? AND owner=?',receipt,id).first()
+   const sent=action==='send'&&await db("SELECT id,kind FROM orders WHERE delivery=? AND baker=?",receipt,id).first()
+   if(action==='share'?shared:sent&&(ticket?sent.id===ticket:sent.kind==='gift'))return json({ok:true,shared})
+  }
+  return action==='share'?problem('You already have five wins waiting. Check My cakes.',429):problem(ticket?'That win is no longer available. Save your cake or try another stranger.':'Ten of your cakes are still waiting. Come back after someone opens one.',409)
+ }
+ return json({ok:true,shared:!!win.trim()&&!!results[joint?1:0].meta.changes})
  }
  let q
  if(action==='thank')q=db('UPDATE orders SET thanked=1 WHERE id=? AND owner=? AND baker IS NOT NULL AND hidden=0',ticket,id)

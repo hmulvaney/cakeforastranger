@@ -362,7 +362,7 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  const document={getElementById:id=>els[id],body:new El(),createElement:()=>new El(),querySelectorAll:s=>s==='nav button'?tabs:[]}
  Object.assign(els.cake,{width:960,height:800})
 
- const context=vm.createContext({document,tabs,assert,localStorage,TextEncoder,TextDecoder,btoa,atob,AbortSignal,Response,setTimeout(fn,delay){if(fn.name==='refresh'){context.poll=fn;context.delay=delay}},setInterval(){},clearTimeout(){},console,fetch:async(path,options)=>{
+ const context=vm.createContext({document,tabs,assert,crypto,localStorage,TextEncoder,TextDecoder,btoa,atob,AbortSignal,Response,setTimeout(fn,delay){if(fn.name==='refresh'){context.poll=fn;context.delay=delay}},setInterval(){},clearTimeout(){},console,fetch:async(path,options)=>{
   requests.push([who,options.body?JSON.parse(options.body).action:'read'])
   return app.fetch(new Request(origin+path,{...options,headers:{...options.headers,origin,'oai-authenticated-user-id':who}}),env)
  }})
@@ -487,6 +487,16 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  const resumed=player('dana');await tick()
  assert.equal(resumed('current.gift'),true)
  assert.equal(resumed('d.msg'),'keep me')
+ // Drop the response after a committed send, reopen the same form and retry.
+ resumed("let realFetch=fetch;fetch=async(...args)=>{await realFetch(...args);throw Error('offline')};$('send').onclick();bodyEl.children[4].onclick()")
+ await tick()
+ assert.equal(resumed('pendingRequest'),false)
+ assert.equal(resumed('attempts.size'),1)
+ resumed("fetch=realFetch;close();$('send').onclick();bodyEl.children[4].onclick()")
+ await tick()
+ assert.equal(resumed("$('heading').textContent"),'Cake boxed up!')
+ assert.equal((await call('dana')).mine.filter(m=>m.kind==='gift'&&!m.mine).length,1)
+ assert.equal(resumed('attempts.size'),0)
 })
 
 
@@ -523,4 +533,35 @@ test('older waiting wins stay accessible in a busy inbox',async()=>{
  const insert=db.prepare('INSERT INTO orders(id,owner,win,created,baker,cake) VALUES(?,?,?,?,?,?)')
  for(let i=0;i<100;i++)insert.run('sent'+i,'other','yay',Date.now()+i,'user:busy',JSON.stringify(cake))
  assert.equal((await call('busy')).mine.filter(m=>m.mine&&!m.cake).length,5)
+})
+
+test('a retry confirms the original win or delivery without creating another',async()=>{
+ db.exec('DELETE FROM orders')
+ const win={action:'share',win:'first 5k',requestId:crypto.randomUUID()}
+ for(let i=0;i<2;i++)assert.ok((await call('runner',win)).shared)
+ assert.equal((await call('runner')).mine.length,1)
+ const ticket=await match('frost')
+ const send={action:'send',id:ticket.id,cake,win:'i biked',requestId:crypto.randomUUID()}
+ for(let i=0;i<2;i++)assert.deepEqual(await call('frost',send),{ok:true,shared:true})
+ assert.ok((await call('different',send)).error)
+ assert.equal((await call('frost')).mine.length,2)
+ const gift={...send,id:'',requestId:crypto.randomUUID()}
+ const pair=await Promise.all([call('guest',gift),call('guest',gift)])
+ assert.deepEqual(pair,[{ok:true,shared:true},{ok:true,shared:true}])
+ assert.equal((await call('guest')).mine.length,2)
+ for(let i=0;i<4;i++)await share('guest','win '+i)
+ const capped={...gift,win:'sixth',requestId:crypto.randomUUID()}
+ assert.deepEqual(await call('guest',capped),{ok:true,shared:false})
+ await call('guest',{action:'remove',id:gift.requestId})
+ assert.deepEqual(await call('guest',capped),{ok:true,shared:false})
+ assert.ok(!(await call('guest')).mine.some(m=>m.win==='sixth'))
+})
+test('an expired reservation gets a turn before newer wins',async()=>{
+ db.exec('DELETE FROM orders')
+ await share('first','earlier')
+ const old=await match('busy-baker')
+ db.exec('UPDATE orders SET hold_until=1,created=1')
+ await share('second','later')
+ assert.equal((await match('next-baker')).id,old.id)
+ assert.equal((await match('other-baker')).win,'later')
 })
