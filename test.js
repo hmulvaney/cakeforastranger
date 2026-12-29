@@ -153,7 +153,8 @@ test('all game controls initialize and work offline',async()=>{
  constructor(){this.style={setProperty(){}};this.classList={toggle(){},add(){}};this.dataset={};this.children=[];this.lastChild={}}
  getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
  const els=Object.fromEntries([...page.matchAll(/ id="(.*?)"/g)].map(m=>[m[1],new El()]))
- const tabs=[new El(),new El(),new El(),new El()]
+ const tabs=[...page.matchAll(/data-tab="(.*?)"/g)].map(([,tab])=>Object.assign(new El(),{dataset:{tab}}))
+ assert.deepEqual(tabs.map(t=>t.dataset.tab),['shape','frosting','toppings','icing'])
  const document={getElementById:id=>els[id],body:new El(),createElement:()=>new El(),querySelectorAll:s=>s==='nav button'?tabs:[]}
  Object.assign(els.cake,{width:960,height:800})
  vm.runInNewContext(code+"\n"+`
@@ -167,6 +168,11 @@ test('all game controls initialize and work offline',async()=>{
  city.value='123 Main Street';assert.equal(picker.commit(),false);assert.equal(problem.hidden,false)
  city.value='';city.oninput();options.children[0].onclick()
  assert.ok(picker.commit());assert.equal(picker.value,'')
+ assert.equal(tab,'shape')
+ assert.equal($('tray').children[0].children.map(b=>b.textContent).join(),shapeNames.join())
+ $('tray').children[0].children[0].onclick()
+ assert.equal(stack.length,0)
+ tabs[2].onclick()
  assert.equal(toppings.length,12)
  assert.equal($('tray').children[0].children.length,12)
  for(let shape=0;shape<4;shape++){
@@ -195,6 +201,14 @@ test('all game controls initialize and work offline',async()=>{
    assert.equal(mapped[3][0],5);assert.equal(mapped[3][3],3)
    assert.deepEqual(mapped[3].slice(1,3),changed[3].slice(1,3))
   }
+ }
+ // A centered row should stay centered, even when the square compresses its spacing.
+ const row=[85,103,120,137,155].map(x=>[0,x,101])
+ for(const shape of [1,2,3]){
+  const moved=reshapeItems({shape:0,items:row},shape)
+  assert.equal(moved[2][1],120)
+  assert.ok(moved.every(([,x,y],i)=>x+moved[4-i][1]===240&&Math.abs(y-moved[4-i][2])<=1))
+  assert.deepEqual(reshapeItems({shape,items:moved},0),row)
  }
  const berries=[[0,68,122],[0,98,133],[0,129,137],[0,161,129],[0,179,109]]
  let fruit={shape:0,items:berries}
@@ -253,12 +267,12 @@ test('all game controls initialize and work offline',async()=>{
  $('undo').onclick();assert.equal(d.items.length,12)
  change({items:[...d.items,d.items[0]]});assert.equal(hitTopping([139,132]),12)
  editAt(12);key(']');assert.equal(selected,0);key('[');assert.equal(selected,12);removeItem()
- tabs[0].onclick();$('tray').children[0].children[4].onclick();assert.equal(d.flavor,4);assert.equal(activeTheme,4)
- tabs[3].onclick();assert.equal($('tray').children[0].children.length,4)
+ tabs[1].onclick();$('tray').children[0].children[4].onclick();assert.equal(d.flavor,4);assert.equal(activeTheme,4)
+ tabs[0].onclick();assert.equal($('tray').children[0].children.length,4)
  for(let i=0;i<4;i++){ $('tray').children[0].children[i].onclick();assert.equal(d.shape,i);assert.equal(d.items.length,12);assert.ok(d.items.every(([,x,y])=>shapeInside(i,x,y)));assert.equal(decodeTicket(encodeTicket('win',d)).design.shape,i) }
  $('undo').onclick();assert.equal(d.shape,2);$('redo').onclick();assert.equal(d.shape,3)
  let old={flavor:1,trim:false,msg:'hi',color:0,items:[]};assert.deepEqual(decodeTicket(encodeTicket('win',old)).design,old)
- tabs[2].onclick()
+ tabs[3].onclick()
  const words=$('tray').children[1],undoCount=stack.length
  words.value='so proud';words.oninput();words.value='so proud of you today';words.oninput()
  assert.equal(words.value,'so proud of you'+String.fromCharCode(10)+'today')
@@ -267,7 +281,7 @@ test('all game controls initialize and work offline',async()=>{
  assert.equal(icingLines('a'.repeat(15)+'🎂').split(String.fromCharCode(10))[1],'🎂')
  assert.ok(icingLines('a'.repeat(42)).split(String.fromCharCode(10)).every(t=>t.length<=16))
  assert.equal(icingLines('great'+String.fromCharCode(10)+'job!'),'great'+String.fromCharCode(10)+'job!')
- tabs[2].onclick();let input=$('tray').children[1];input.value='you did it';input.oninput();assert.equal(d.msg,input.value);assert.equal(inks.length,12);assert.equal(glaze.length,12);assert.equal($('tray').children[2].children.length,12);
+ tabs[3].onclick();let input=$('tray').children[1];input.value='you did it';input.oninput();assert.equal(d.msg,input.value);assert.equal(inks.length,12);assert.equal(glaze.length,12);assert.equal($('tray').children[2].children.length,12);
  const chosen=new Set()
  for(const chip of $('tray').children[2].children){
   chip.onclick()
@@ -283,7 +297,7 @@ test('all game controls initialize and work offline',async()=>{
  // Icing mode owns the tap, even over an existing topping.
  change({items:[[0,150,110]]})
  cake.onpointerdown(ev(150,110));cake.onpointerup(ev(150,110));cake.onclick(ev(150,110))
- assert.equal(tab,2);assert.equal(selected,-1);assert.deepEqual(d.icingPos,[150,110])
+ assert.equal(tab,'icing');assert.equal(selected,-1);assert.deepEqual(d.icingPos,[150,110])
  change({items:[],icingPos:null})
  const moves=stack.length
  cake.onpointerdown(ev(122,79));cake.onpointermove(ev(109,92));cake.onpointermove(ev(96,101))
@@ -329,7 +343,8 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  constructor(){this.style={setProperty(){}};this.classList={toggle(){},add(){}};this.dataset={};this.children=[];this.lastChild={}}
  querySelector(){return new El()}after(){}getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
  const els=Object.fromEntries([...page.matchAll(/ id="(.*?)"/g)].map(m=>[m[1],new El()]))
- const tabs=[new El(),new El(),new El(),new El()]
+ const tabs=[...page.matchAll(/data-tab="(.*?)"/g)].map(([,tab])=>Object.assign(new El(),{dataset:{tab}}))
+ assert.deepEqual(tabs.map(t=>t.dataset.tab),['shape','frosting','toppings','icing'])
  const document={getElementById:id=>els[id],body:new El(),createElement:()=>new El(),querySelectorAll:s=>s==='nav button'?tabs:[]}
  Object.assign(els.cake,{width:960,height:800})
 
@@ -343,6 +358,7 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  const tick=()=>new Promise(resolve=>setImmediate(resolve))
  const alex=player('alex');await tick()
  assert.equal(alex('current.gift'),true)
+ assert.equal(alex('tab'),'shape')
  assert.deepEqual(requests,[['alex','read']])
  assert.ok(alex('delay>=35000&&delay<=50000'))
  await alex('document.hidden=true;poll()')
@@ -372,7 +388,7 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  assert.equal(bea('JSON.stringify(d.items)'),original)
  bea=player('bea');await tick()
  assert.equal(bea('d.icingPos.join()'),'109,105')
- assert.equal(bea('d.flavor'),4);assert.equal(bea('d.shape'),1);assert.equal(bea('d.items[0][3]'),3);assert.equal(bea('d.msg'),'great!');assert.equal(bea('dirty'),true)
+ assert.equal(bea('tab'),'toppings');assert.equal(bea('d.flavor'),4);assert.equal(bea('d.shape'),1);assert.equal(bea('d.items[0][3]'),3);assert.equal(bea('d.msg'),'great!');assert.equal(bea('dirty'),true)
  bea("share();const abandoned=bodyEl.children[0].children[0];abandoned.value='do not post';abandoned.oninput();close()")
  bea("$('send').onclick()")
  assert.equal(bea('bodyEl.children[3].children[0].value'),'')

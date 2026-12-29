@@ -176,7 +176,7 @@ function saveDraft(){
 }
 function reset(win,recover=false){
  renewAfter=Date.now()+4*60000
- leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab=1;pick=0;noteDraft=winDraft='';locationDraft=null;lastEdit=Date.now()
+ leaveEdit();pos=[120,86];$('studio').inert=false;current=win;d=initial();stack=[];ahead=[];dirty=false;tab='shape';pick=0;noteDraft=winDraft='';locationDraft=null;lastEdit=Date.now()
  const stored=recover?store.get('draft',null):null
  store.set('draft',null)
  if(stored){
@@ -185,6 +185,7 @@ function reset(win,recover=false){
    if(!design)throw Error()
    if(stored.key===draftKey(win)){
     d=design;dirty=true
+    tab=d.items.length?'toppings':d.msg?'icing':'shape'
     d.items.forEach((item,i)=>{
      const ref=stored.anchors?.[i],pt=ref?.item
      if(Number.isInteger(ref?.shape)&&shapeNames[ref.shape]&&Array.isArray(pt)&&pt[0]===item[0]&&pt[3]===item[3]&&

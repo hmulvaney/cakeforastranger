@@ -14,7 +14,7 @@ function beep(f=620,d=.08){
 function volume(){$('audio').replaceChildren(icon(sound?'Sound':'Mute'));$('audio').title=sound?'Mute sounds':'Turn on sounds';$('audio').setAttribute('aria-label',$('audio').title)}
 $('audio').onclick=()=>{sound=!sound;store.set('sound',sound);volume();beep()}
 const examples=['i ran my first mile without stopping!','my barista finally asked if i wanted my usual','i went to the movies alone for the first time','i kept my plant alive for a whole year!','i finally folded the laundry on my chair','i got my dream job today!!','i made a new friend in a new city','i passed my driving test on my third try!','i sent the email i was scared to send']
-let current={win:'Finding a stranger…',loading:true},ex=0,d=initial(),stack=[],ahead=[],tab=1,pick=0,dirty=false,lastEdit=Date.now()
+let current={win:'Finding a stranger…',loading:true},ex=0,d=initial(),stack=[],ahead=[],tab='shape',pick=0,dirty=false,lastEdit=Date.now()
 function showWin(){
  $('win').classList.toggle('long',current.win.length>44)
  $('who').textContent=current.done?'Finished cake':current.loading?'The bakery':current.expired?'This win is no longer available':current.gift?'For the next stranger':current.custom?'A win to celebrate':current.id||current.ticket?'From '+placeText(current.origin):'Practice round'
@@ -61,9 +61,12 @@ function icingLines(value){
 function tray(){
  lastTyping=0
  const area=$('tray');area.replaceChildren()
- document.querySelectorAll('nav button').forEach((b,i)=>{pressed(b,tab===i);b.onclick=()=>{leaveEdit();beep();tab=i;tray()}})
+ document.querySelectorAll('nav button').forEach(b=>{
+  pressed(b,tab===b.dataset.tab)
+  b.onclick=()=>{leaveEdit();beep();tab=b.dataset.tab;tray()}
+ })
  const hint=node('div','hint'),tiles=node('div','tiles')
- if(tab===1){
+ if(tab==='toppings'){
   if(selected>=0&&!swapping)return editPanel(area)
   toppings.forEach((name,i)=>{
    const b=named(pic(button('',()=>{
@@ -89,7 +92,7 @@ function tray(){
    if(d.items.length)hint.append(edit)
   }
   area.append(hint)
- }else if(!tab){
+ }else if(tab==='frosting'){
   tiles.classList.add('frost')
   flavors.forEach(([name,,color],i)=>{
    const b=named(button('',()=>{if(d.flavor===i)return;beep();change({flavor:i});tray()}),name)
@@ -98,7 +101,7 @@ function tray(){
   let trim=pic(button(d.trim?'Remove cream border':'Add cream border',()=>{beep();change({trim:!d.trim});tray()}),'Cream',24);trim.id='trim'
   hint.textContent=flavors[d.flavor][0]+' frosting'
   area.append(tiles,hint,trim)
- }else if(tab===3){
+ }else if(tab==='shape'){
   tiles.classList.add('shapes')
   shapeNames.forEach((name,i)=>{
    const b=named(button(name,()=>{if((d.shape??0)===i)return;beep();change({shape:i,items:reshapeItems(d,i)});tray()}),name)
@@ -165,14 +168,14 @@ function hover(p){
  pos=p
  const hit=hitTopping(p),onText=hitIcing(p)
  cake.style.cursor=hit>=0||onText?'grab':selected>=0?'move':'crosshair'
- cursor.hidden=selected>=0||tab!==1||hit>=0||onText||!inside(p)
+ cursor.hidden=selected>=0||tab!=='toppings'||hit>=0||onText||!inside(p)
  if(!cursor.hidden){
   if(cursor.dataset.pick!==String(pick)){previewTopping([pick,...p]);cursor.dataset.pick=String(pick)}
   centerAt(cursor,...p)
  }
 }
 function addTopping(p){
- if(tab!==1){tab=1;tray()}
+ if(tab!=='toppings'){tab='toppings';tray()}
  if(!inside(p))return toast('Tap on the frosting to add a topping.')
  if(d.items.length>=64)return toast('Delete a topping to make room.')
  cursor.hidden=true;change({items:[...d.items,[pick,...p]]});if(d.items.length===1)tray();beep(420+pick*27)

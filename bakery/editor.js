@@ -16,7 +16,7 @@ function leaveEdit(){
 }
 function editAt(index){
  if(!d.items[index])return
- selected=index;tab=1;swapping=false;cursor.hidden=true
+ selected=index;tab='toppings';swapping=false;cursor.hidden=true
  pos=d.items[index].slice(1,3)
  highlight(d.items[index]);tray()
 }
@@ -59,13 +59,14 @@ function nearby([id,x,y,size],shape,others,copy=false){
  const clearance=(u,v)=>others.reduce((gap,[i,a,b,s])=>Math.min(gap,
   Math.hypot(a-u,b-v)/Math.min(24,r+topRadius(i,s))),Infinity)
  let best=[x,y],score=clearance(x,y)
- if(score>=.83)return best
+ // A little overlap is intentional in rows of fruit. Only separate crowded centers.
+ if(score>=(copy ? .83 : .65))return best
  for(const distance of (copy?[22,32,44,60,80]:[5,10,15,20,25,30])){
   for(let i=0;i<12;i++){
    const angle=i*Math.PI/6,u=Math.round(x+distance*Math.cos(angle)),v=Math.round(y+distance*Math.sin(angle))
    if(!shapeInside(shape,u,v)||!shapeInside(shape,u-margin,v)||!shapeInside(shape,u+margin,v)||!shapeInside(shape,u,v+margin+1))continue
    const gap=clearance(u,v)
-   if(gap>=.92)return [u,v]
+   if(gap>=(copy ? .92 : .72))return [u,v]
    if(gap>score){best=[u,v];score=gap}
   }
  }
@@ -136,8 +137,8 @@ function bindEditor(){
   if(e.button!==0||e.isPrimary===false||gesture)return
   ignoreClick=false
   const p=coords(e),touch=e.pointerType==='touch',hit=hitTopping(p,touch)
-  const text=hitIcing(p,touch)&&(tab===2||hit<0)
-  if(!text&&(hit<0||tab===2&&icingFrame))return
+  const text=hitIcing(p,touch)&&(tab==='icing'||hit<0)
+  if(!text&&(hit<0||tab==='icing'&&icingFrame))return
   gesture={id:e.pointerId,hit,p,x:e.clientX,y:e.clientY,moved:false,frame:text?icingFrame:null}
   cake.setPointerCapture?.(e.pointerId)
  }
@@ -170,7 +171,7 @@ function bindEditor(){
     previewIcing(a,coords(e))
     moveIcing(a.dest)
    }
-   if(tab!==2){tab=2;tray()}
+   if(tab!=='icing'){tab='icing';tray()}
    return
   }
   if(cancel||(a.moved&&!a.dest)){
@@ -190,10 +191,10 @@ function bindEditor(){
  cake.onclick=e=>{
   if(ignoreClick){ignoreClick=false;return}
   const p=coords(e),hit=hitTopping(p)
-  if(icingFrame&&tab===2&&inside(p))return moveIcing(p)
+  if(icingFrame&&tab==='icing'&&inside(p))return moveIcing(p)
   if(hit>=0)return editAt(hit)
   if(selected>=0){if(inside(p))moveItem(p);else finishEdit();return}
-  if(tab!==1){tab=1;tray();return}
+  if(tab!=='toppings'){tab='toppings';tray();return}
   addTopping(p)
  }
  cake.onkeydown=e=>{
@@ -209,7 +210,7 @@ function bindEditor(){
    if(key==='Delete'||key==='Backspace'){e.preventDefault();removeItem();return}
    if(['Escape','Enter',' '].includes(key)){e.preventDefault();finishEdit();return}
   }
-  const movingText=tab===2&&icingFrame
+  const movingText=tab==='icing'&&icingFrame
   const step=e.shiftKey||(!movingText&&selected<0)?4:1
   const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[key]
   if(delta){
@@ -252,21 +253,22 @@ const anchors=new WeakMap()
 function reshapeItems(design,shape){
  const from=design.shape??0
  if(shape===from)return design.items
- const placed=[],free=[]
+ const free=[]
  const result=design.items.map(item=>{
   const ref=anchors.get(item)||{item,shape:from}
-  if(shape===ref.shape){placed.push(ref.item);return ref.item}
+  if(shape===ref.shape)return ref.item
   const [id,x,y,...size]=ref.item
   const slot=borderSpots[ref.shape].findIndex(([u,v])=>x===u&&y===v)
   const point=slot>=0?borderSpots[shape][slot]:remapPoint(ref.item,ref.shape,shape)
   const next=[id,...point,...size]
-  if(slot<0)free.push(next);else placed.push(next)
+  if(slot<0)free.push(next)
   anchors.set(next,ref)
   return next
  })
+ // Reserve every mapped spot so one adjustment cannot push an entire row sideways.
  for(const item of free){
-  const [x,y]=nearby(item,shape,placed)
-  item[1]=x;item[2]=y;placed.push(item)
+  const [x,y]=nearby(item,shape,result.filter(other=>other!==item))
+  item[1]=x;item[2]=y
  }
  return result
 }
