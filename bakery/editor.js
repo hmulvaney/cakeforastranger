@@ -109,7 +109,7 @@ function editPanel(area){
 }
 function previewTopping(item){
  const [id,x,y,s]=item
- const temp=canvas(48,48);use(temp);drawTopping([id,24,24,s])
+ const temp=canvas(192,192);use(temp);g.scale(4,4);drawTopping([id,24,24,s])
  cursor.dataset.pick="";cursor.replaceChildren(temp);cursor.hidden=false;centerAt(cursor,x,y)
 }
 function updateIcingTools(){
@@ -258,7 +258,7 @@ const borderSpots=[
  .map(([x,y])=>[120+x,y]))
 function borderPieces(design,id){
  const shape=design.shape??0
- const size=spriteScale(id)>1||id===10?0:1
+ const size=toppings[id]==='Cream'?2:spriteScale(id)>1||id===10?0:1
  const radius=topRadius(id,size)
  const pieces=[]
  for(const [x,y] of borderSpots[shape]){

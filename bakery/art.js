@@ -332,29 +332,43 @@ function shapedCake(d){
    const a=poly[j],b=poly[(j+1)%poly.length],t=dist/lengths[j]
    const x=120+(a[0]+(b[0]-a[0])*t-120)*.94,y=86+(a[1]+(b[1]-a[1])*t-87)*.94
    const z=d.shape===2?.72:.89
-   oval(x,y+4,5,2,dark);g.save();g.translate(Math.round(x),Math.round(y));g.scale(z,z);sprite('Cream',0,0,1,{x:edge,h:'#ffcfb8'});g.restore()
+   oval(x,y+4,5,2,dark);stamp('Cream',Math.round(x),Math.round(y),z,edge)
   }
  }
 }
 const initial=()=>({flavor:0,shape:0,trim:false,msg:'',color:1,items:[]})
 function paint(c,d){
- use(c);g.clearRect(0,0,240,200);backdrop(d.flavor);baseCake(d)
+ use(c);g.save();g.scale(c.width/240,c.height/200)
+ g.clearRect(0,0,240,200);backdrop(d.flavor);baseCake(d)
  for(const item of d.items)drawTopping(item)
+ g.restore()
 }
 const sizeScale=[.65,.82,1,1.22,1.48]
 const spriteScale=id=>[0,1,5,6,11].includes(id)?1.45:1
 const topRadius=(id,size=2)=>(id===10?10:7.5*spriteScale(id))*sizeScale[size]
+// Rasterize each sprite once at native resolution. Scaling individual pixel
+// rectangles by a fractional amount leaves translucent seams between them.
+const stamps=new Map()
+function stamp(name,x,y,z,edge=''){
+ const key=name+edge
+ let tile=stamps.get(key)
+ if(!tile){
+  const target=g
+  tile=canvas(24,24);use(tile);g.translate(12,12)
+  if(name==='Sprinkles'){
+   for(let j=0;j<10;j++){const X=Math.cos(j*5)*j,Y=Math.sin(j*5)*j*.7;line(X,Y,X+(j%3)-1,Y+1,['#e33365','#ffc432','#6785e3','#50ad76','#fff'][j%5],2)}
+  }else sprite(name,0,0,1,edge?{x:edge,h:'#ffcfb8'}:{})
+  g=target;stamps.set(key,tile)
+ }
+ const side=24*z
+ g.drawImage(tile,x-side/2,y-side/2,side,side)
+}
 function drawTopping([i,x,y,size=2]){
- const z=sizeScale[size]*spriteScale(i)
- g.save();g.translate(x,y);g.scale(z,z)
- if(i===10){
-  for(let j=0;j<10;j++){const X=Math.cos(j*5)*j,Y=Math.sin(j*5)*j*.7;line(X,Y,X+(j%3)-1,Y+1,['#e33365','#ffc432','#6785e3','#50ad76','#fff'][j%5],2)}
- }else sprite(toppings[i],0,0)
- g.restore()
+ stamp(toppings[i],x,y,sizeScale[size]*spriteScale(i))
 }
 const inkNames=['Cocoa','Raspberry','Vanilla cream','Grape','Teal','Cherry red','Lemon','Sky blue','Mint green','Peach','Lavender','Espresso']
 function render(c,d){
- const layer=canvas(240,200);paint(layer,d);use(c);g.drawImage(layer,0,0,c.width,c.height);return label(c,d)
+ paint(c,d);return label(c,d)
 }
 function pattern(f=0){
  const [page,plaid,accent]=themes[f]

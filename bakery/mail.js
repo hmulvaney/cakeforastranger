@@ -381,12 +381,12 @@ function revealCard(card,design){
  const play=()=>{
   stopReveal?.()
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){replay.hidden=true;return}
-  const scene=canvas(240,200),ctx=overlay.getContext('2d')
+  const scene=canvas(960,800),ctx=overlay.getContext('2d')
   ctx.imageSmoothingEnabled=false
   ctx.drawImage(card,0,0)
   paint(scene,{...design,items:[],trim:false})
   // The middle of the card contains the cake, between the caption and credit.
-  const redraw=()=>ctx.drawImage(scene,0,46,240,142,0,184,960,568)
+  const redraw=()=>ctx.drawImage(scene,0,184,960,568,0,184,960,568)
   redraw()
   overlay.hidden=false
   const count=design.items.length,first=design.trim?320:140
@@ -409,8 +409,9 @@ function revealCard(card,design){
    }
    const target=Math.min(count,1+Math.floor((elapsed-first)/interval))
    if(target>placed){
-    use(scene)
+    use(scene);g.save();g.scale(4,4)
     while(placed<target)drawTopping(design.items[placed++])
+    g.restore()
     redraw()
    }
    if(card.icingSpan&&elapsed>pipe){

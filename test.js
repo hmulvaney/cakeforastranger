@@ -150,7 +150,7 @@ test('all game controls initialize and work offline',async()=>{
  assert.match(page,/Celebrate a stranger’s win[.]/)
  assert.doesNotMatch(page,/little win/i)
  const code=page.split('<script>')[1].split('</script>')[0]
- const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]||(()=>{})}})
+ const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]??(()=>{})}})
  class El{
  constructor(){this.style={setProperty(){}};this.classList={toggle(){},add(){}};this.dataset={};this.children=[];this.lastChild={}}
  after(){}getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
@@ -240,6 +240,23 @@ test('all game controls initialize and work offline',async()=>{
    assert.deepEqual(reshapeItems({items:moved,shape},from),items)
   }
  }
+ // Reproduce three hand-piped dollops on a square before pressing Add border.
+ const cream=toppings.indexOf('Cream')
+ const piped=[[cream,93,112],[cream,120,112],[cream,146,112]]
+ const auto=borderPieces({...initial(),shape:3,flavor:6,items:piped},cream)
+ assert.equal(auto.length,9)
+ assert.ok(auto.every(([id,,,size])=>id===cream&&sizeScale[size]===1))
+ assert.equal(borderPieces({shape:3,items:piped.concat(auto)},cream).length,0)
+ // Border, legacy small pieces and manually resized toppings must all be
+ // stamped with nearest-neighbor sampling, never fractional fillRect calls.
+ const target=canvas(960,800)
+ use(target)
+ const previousDraw=g.drawImage
+ let stamped=0
+ g.drawImage=function(){assert.equal(this.imageSmoothingEnabled,false);stamped++}
+ for(let id=0;id<toppings.length;id++)for(let size=0;size<5;size++)drawTopping([id,120,90,size])
+ assert.equal(stamped,60)
+ g.drawImage=previousDraw
  const afterBorder=stack.length;addBorder();assert.equal(stack.length,afterBorder)
  editAt(3);removeItem();assert.equal(d.items.length,11)
  $('undo').onclick();assert.equal(d.items.length,12)
@@ -367,7 +384,7 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  function player(who){
  const map=deviceStorage.get(who)||new Map();deviceStorage.set(who,map)
  const localStorage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)}
- const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]||(()=>{})}})
+ const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]??(()=>{})}})
  class El{
  constructor(){this.style={setProperty(){}};this.classList={toggle(){},add(){}};this.dataset={};this.children=[];this.lastChild={}}
  querySelector(){return new El()}after(){}getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
