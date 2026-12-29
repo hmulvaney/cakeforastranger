@@ -147,6 +147,8 @@ test('guests use an HTTP-only cookie, external submissions blocked',async()=>{
 })
 test('all game controls initialize and work offline',async()=>{
  const page=read('outputs/Cake-Studio.html')
+ assert.match(page,/Celebrate a stranger’s win[.]/)
+ assert.doesNotMatch(page,/little win/i)
  const code=page.split('<script>')[1].split('</script>')[0]
  const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]||(()=>{})}})
  class El{
@@ -165,6 +167,8 @@ test('all game controls initialize and work offline',async()=>{
  assert.equal(locationPicker().children[1].value,'')
  assert.equal(locationPicker(true).children[1].value,city.value)
  assert.equal(placeText(decodeTicket(encodeTicket('yay',d,'',picker.value)).origin),'São Paulo, Brazil')
+ city.value="Cote d'Ivoire";assert.ok(picker.read());assert.equal(picker.value,'CI')
+ assert.equal(place,'')
  city.value='123 Main Street';assert.equal(picker.commit(),false);assert.equal(problem.hidden,false)
  city.value='';city.oninput();options.children[0].onclick()
  assert.ok(picker.commit());assert.equal(picker.value,'')
@@ -258,6 +262,12 @@ test('all game controls initialize and work offline',async()=>{
  $('undo').onclick();assert.equal(d.items.length,13);$('redo').onclick();assert.equal(d.items.length,12)
  const ev=(x,y)=>({pointerType:'touch',clientX:x,clientY:y,button:0,pointerId:1})
  tabs[0].onclick();cake.onclick(ev(20,20));assert.equal(tab,'shape')
+ cake.onpointerdown(ev(120,133));cake.onpointerup(ev(130,132));cake.onclick(ev(130,132))
+ assert.deepEqual(d.items[0],[5,130,132,3]);$('undo').onclick()
+ cake.onpointerdown(ev(120,133));cake.onpointermove(ev(141,135));tabs[0].onclick()
+ cake.onpointerup(ev(141,135));cake.onclick(ev(141,135))
+ assert.equal(tab,'shape');assert.equal(gesture,null);assert.equal(cursor.hidden,true)
+ assert.deepEqual(d.items[0],[5,120,133,3])
  const before=stack.length
  cake.onpointerdown(ev(120,133));cake.onpointermove(ev(130,132))
  cake.onpointerup(ev(140,132));cake.onclick(ev(140,132))
@@ -288,6 +298,9 @@ test('all game controls initialize and work offline',async()=>{
  words.value='so proud of you'+String.fromCharCode(10,10)+'today';words.oninput()
  assert.equal(words.value,d.msg)
  assert.ok(d.msg.endsWith('today'))
+ words.value=['Congratulations','Birthday','so proud of you','today'].join(String.fromCharCode(10))
+ words.selectionStart=25;words.oninput()
+ assert.ok(words.value.endsWith('today'))
  assert.equal(icingLines('w'.repeat(14)+'🇺🇸'),'w'.repeat(14)+String.fromCharCode(10)+'🇺🇸')
  assert.equal(boundary('😀'.repeat(35),35),34)
  assert.equal(stack.length,undoCount+1)
@@ -347,6 +360,8 @@ test("hosted front end against the Worker: round trip and immediate replay",asyn
  db.exec('DELETE FROM orders')
  const page=await (await app.fetch(new Request(origin),env)).text()
  assert.doesNotMatch(page,/Leave out names, links and contact details[.]|Two lines, up to 16 characters each[.]|Your note goes with the cake[.]/)
+ assert.match(page,/Celebrate a stranger’s win[.]/)
+ assert.doesNotMatch(page,/little win/i)
  const code=page.split('<script>')[1].split('</script>')[0]
  const deviceStorage=new Map(),requests=[]
  function player(who){

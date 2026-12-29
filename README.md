@@ -1,6 +1,6 @@
 # A Cake for a Stranger
 
-Decorate a cake for a stranger’s little win. Share yours and someone can bake one for you, too.
+Celebrate a stranger’s win. Share yours and someone can bake one for you, too.
 
 [Make a cake](https://cake-for-a-stranger.hannahmulvaney788.chatgpt.site/)
 

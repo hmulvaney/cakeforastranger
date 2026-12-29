@@ -11,6 +11,11 @@ function highlight(item){
  ring.style.width=r/1.2+'%';ring.style.height=r+'%'
 }
 function leaveEdit(){
+ if(gesture){
+  ignoreClick=true
+  $('mouse').style.opacity=''
+  if(gesture.moved)paintAll()
+ }
  selected=-1;swapping=false;gesture=null
  highlight(null);$('mouse').hidden=true;$('cake').style.cursor='crosshair'
 }
@@ -69,7 +74,7 @@ function nearby([id,x,y,size],shape,others,copy=false){
  for(const distance of (copy?[22,32,44,60,80]:[5,10,15,20,25,30])){
   for(let i=0;i<12;i++){
    const angle=i*Math.PI/6,u=Math.round(x+distance*Math.cos(angle)),v=Math.round(y+distance*Math.sin(angle))
-   if(!shapeInside(shape,u,v)||!shapeInside(shape,u-margin,v)||!shapeInside(shape,u+margin,v)||!shapeInside(shape,u,v+margin+1))continue
+   if(!shapeInside(shape,u,v)||!shapeInside(shape,u-margin,v)||!shapeInside(shape,u+margin,v)||!shapeInside(shape,u,v-margin)||!shapeInside(shape,u,v+margin+1))continue
    const gap=clearance(u,v)
    if(gap>=(copy ? .92 : .72))return [u,v]
    if(gap>score){best=[u,v];score=gap}
@@ -171,6 +176,7 @@ function bindEditor(){
  function end(e,cancel=false){
   const a=gesture
   if(!a||a.id!==e.pointerId)return
+  if(!cancel&&Math.hypot(e.clientX-a.x,e.clientY-a.y)>=5)a.moved=true
   gesture=null;ignoreClick=true;cursor.hidden=true;cursor.style.opacity='';cake.style.cursor='crosshair'
   if(a.frame){
    if(cancel){paintAll();highlight(d.items[selected]);return}

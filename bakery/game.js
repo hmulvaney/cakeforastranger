@@ -57,6 +57,7 @@ function icingLines(value){
  const lines=value.split('\n')
  if(lines.length>1)return lines.slice(0,2).map(cut).join('\n')
  if(value.length<=16)return value
+ if(/^ +/.test(value)&&value.trimStart().length<=16)return value.trimStart()
  const first=cut(value)
  const space=value.lastIndexOf(' ',first.length)
  if(space>0&&value.length-space-1<=16)return value.slice(0,space)+'\n'+cut(value.slice(space+1))
@@ -64,7 +65,15 @@ function icingLines(value){
 }
 function tray(){
  lastTyping=0
- const area=$('tray');area.replaceChildren()
+ const area=$('tray')
+ const active=document.activeElement
+ const focusLabel=active&&area.contains?.(active)&&active.matches(':focus-visible')&&active.getAttribute('aria-label')
+ area.replaceChildren()
+ if(focusLabel)queueMicrotask(()=>{
+  if(document.activeElement!==document.body)return
+  const next=Array.from(area.querySelectorAll('button')).find(b=>b.getAttribute('aria-label')===focusLabel)
+  if(next&&!next.disabled)next.focus({preventScroll:true})
+ })
  document.querySelectorAll('nav button').forEach(b=>{
   pressed(b,tab===b.dataset.tab)
   b.onclick=()=>{leaveEdit();beep();tab=b.dataset.tab;tray()}
@@ -126,7 +135,7 @@ function tray(){
    if(e?.isComposing)return
    const raw=input.value,v=icingLines(raw)
    // Refuse an insertion that would erase the end of the existing message.
-   if(d.msg&&v.length<raw.length&&raw.length>d.msg.length&&v.length<=d.msg.length){
+   if(d.msg&&v.length<raw.length&&((input.selectionStart??raw.length)<raw.length||v.length<=d.msg.length)){
     const caret=Math.max(0,(input.selectionStart??raw.length)-(raw.length-d.msg.length))
     input.value=d.msg;input.setSelectionRange?.(caret,caret);toast('The icing is full.');return
    }
@@ -200,7 +209,7 @@ function keepsake(win,design,place=''){
   c.icingSpan=[Math.round(writing.x*writing.k)-half,2*half]
  }
  ctx.fillStyle=ink;ctx.fillRect(61,36,838,148);ctx.fillStyle='#fffcf2';ctx.fillRect(67,42,826,132)
- ctx.fillStyle=wine;ctx.textAlign='center';ctx.font='bold 25px OpenAI Sans, Arial, sans-serif';ctx.fillText('♥   A little win   ♥',480,80)
+ ctx.fillStyle=wine;ctx.textAlign='center';ctx.font='bold 25px OpenAI Sans, Arial, sans-serif';ctx.fillText('♥   Celebrate a stranger’s win.   ♥',480,80)
  ctx.fillStyle=ink;ctx.font='bold 34px OpenAI Sans, Arial, sans-serif'
  let rows=[win];if(ctx.measureText(win).width>750){
  let n=Math.floor(win.length/2),m=win.lastIndexOf(' ',n),a=win.indexOf(' ',n)
@@ -212,5 +221,5 @@ function keepsake(win,design,place=''){
  c.className='card';c.setAttribute('aria-label','A cake celebrating '+win+(design.msg?' — '+design.msg:''));return c
 }
 function download(c){
- const a=node('a');a.download='a-little-win.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove()
+ const a=node('a');a.download='cake-for-a-stranger.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove()
 }

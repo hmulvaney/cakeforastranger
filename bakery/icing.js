@@ -71,7 +71,7 @@ function label(c,d){
  // Leave room for the sides of a decorated cake, in either editing order.
  const hasBorder=d.trim||d.items.length>=4&&d.items.some(([,x,y])=>Math.abs(x-120)>=34&&y<=109)
  const maxWidth=(hasBorder?[78,66,49,84]:[108,80,58,110])[shape]*k
- const middle=(hasBorder?[89,85,89,87]:[86,89,88,87])[shape]
+ const middle=(hasBorder?[89,88,89,87]:[86,89,88,87])[shape]
  const spacing=(hasBorder?[11,9,9,11]:[15,13,11,15])[shape]
  const layers=rows.map((row,index)=>{
   const text=row.trim()
@@ -85,7 +85,7 @@ function label(c,d){
   const measure=canvas(1,1).getContext('2d')
   measure.font=icingFont(size)
   const m=measure.measureText(text)
-  const ascent=m.actualBoundingBoxAscent||size*.72,descent=m.actualBoundingBoxDescent||size*.18
+  const ascent=m.actualBoundingBoxAscent??size*.72,descent=m.actualBoundingBoxDescent??size*.18
   const left=m.actualBoundingBoxLeft||0,right=m.actualBoundingBoxRight||m.width
   const pad=Math.ceil(size*.16+3)
   const w=Math.max(1,Math.ceil(left+right+pad*2)),h=Math.max(1,Math.ceil(ascent+descent+pad*2))
@@ -98,7 +98,10 @@ function label(c,d){
   return {layer,offset,size,rx:(left+right)/2/k+1,ry:(ascent+descent)/2/k+1}
  })
  const frame={layers,shape,middle,k}
- const [x,y]=d.icingPos?fitIcing(frame,d.icingPos):[120,middle]
+ // Center and drag must agree, even where the heart dips between the lobes.
+ const center=fitIcing(frame,[120,middle])
+ frame.middle=center[1]
+ const [x,y]=d.icingPos?fitIcing(frame,d.icingPos):center
  drawIcing(ctx,frame,x,y)
  return {...frame,x,y}
 }

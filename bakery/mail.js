@@ -23,7 +23,7 @@ const p=t=>node('p','',t),small=t=>node('small','',t)
 const action=(t,f)=>button(t,f,'primary')
 const names=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['en'],{type:'region'}):null
 const placeText=v=>!v?'a stranger':v.startsWith('~')?v.slice(1):v.startsWith('US-')?v.slice(3)+', U.S.':v==='US'?'United States':names?.of(v)||v
-const placeKey=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+const placeKey=s=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/[’‘]/g,"'").toLowerCase()
 let places,place=store.get('place','')
 if(!validPlace(place))place=''
 function locationPicker(forCake=false){
@@ -91,12 +91,16 @@ function locationPicker(forCake=false){
   rows[active].setAttribute('aria-selected','true');rows[active].scrollIntoView({block:'nearest'})
   input.setAttribute('aria-activedescendant',rows[active].id)
  }
- wrap.commit=()=>{
+ wrap.read=()=>{
   const text=input.value.trim().replace(/\s+/g,' ').normalize('NFC')
   const value=text?places.find(p=>p.key===placeKey(text))?.code||'~'+text:''
   if(!validPlace(value)){hide();error.hidden=false;input.focus();return false}
-  place=value.startsWith('~')?'':value
   wrap.value=value
+  return true
+ }
+ wrap.commit=()=>{
+  if(!wrap.read())return false
+  place=wrap.value.startsWith('~')?'':wrap.value
   // Keep the old region preference, but never remember a typed city for another stranger.
   store.set('place',place)
   return true
@@ -111,7 +115,7 @@ function field(label,placeholder,n,value=''){
 }
 let mail=[],scrap=store.get('cakes',[]),hasGift=false,seen=store.get('seen',[]),offlineError='',noteDraft='',winDraft='',locationDraft
 let opening,pendingRequest=false,waiting=false,renewAfter=0
-const surprise=()=>({gift:true,win:'A little cake, just because!'})
+const surprise=()=>({gift:true,win:'A cake, just because!'})
 const eventKey=m=>m.mine&&m.cake?'cake:'+m.id:m.thanked&&!m.mine?'slice:'+m.id:''
 const fresh=m=>!!eventKey(m)&&!seen.includes(eventKey(m))
 function badge(){
@@ -249,7 +253,7 @@ function changeWin(){
 }
 $('next').onclick=changeWin
 function share(){
- const [wrap,input]=field('Your little win','i finally went to a movie alone!',70,current.done?winDraft:'')
+ const [wrap,input]=field('Your win','i finally went to a movie alone!',70,current.done?winDraft:'')
  const location=locationPicker()
  const submit=action(offline?'Make a win code':'Share my win',()=>{
  const win=input.value.trim().replace(/\s+/g,' ')
@@ -322,7 +326,7 @@ $('send').onclick=()=>{
  if(current.expired)parts.push(small('This win is no longer available. Save the cake and note on this device.'))
  else if(!live)parts.push(small(offline?'Offline edition. Save this cake and share its code.':'Save this cake on this device.'))
  const links=node('div','review-links')
- links.append(button('Keep decorating',close,'link'),button('Save image',()=>download(keepsake(current.win,d)),'link'))
+ links.append(button('Keep decorating',close,'link'),button('Save image',()=>{if(location.read())download(keepsake(current.win,d,location.value))},'link'))
  parts.push(send,links)
  modal(current.expired?'Save your cake?':live?'Ready to send?':'Box up your cake',...parts)
 }
@@ -336,7 +340,7 @@ function revealCard(card,design){
  overlay.hidden=true
  const play=()=>{
   stopReveal?.()
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){replay.hidden=true;return}
   const scene=canvas(240,200),ctx=overlay.getContext('2d')
   ctx.imageSmoothingEnabled=false
   ctx.drawImage(card,0,0)
@@ -356,6 +360,7 @@ function revealCard(card,design){
   }
   stopReveal=finish
   function tick(now){
+   if(matchMedia('(prefers-reduced-motion: reduce)').matches){replay.hidden=true;finish();return}
    start??=now
    const elapsed=now-start
    if(elapsed>=pipe+(card.icingSpan?640:0)){finish();return}
@@ -439,7 +444,7 @@ function renderMailbox(){
  if(offline)parts.push(small('Offline edition · Saved on this device.'),button('Open a code',openTicket))
  else if(offlineError)parts.push(small(offlineError))
  if(hasGift)parts.push(action('Open a surprise cake',openGift))
- if(!hasGift&&!offlineError&&!mail.length&&!scrap.length)parts.push(p('Your cake box is empty.'),small(offline?'Finish a cake to save it here.':'Share a little win. When someone bakes for you, open it here in this browser.'))
+ if(!hasGift&&!offlineError&&!mail.length&&!scrap.length)parts.push(p('Your cake box is empty.'),small(offline?'Finish a cake to save it here.':'Share a win. When someone bakes for you, open it here in this browser.'))
  const pending=new Map()
  const row=(m,text)=>{
  const b=button('',()=>view(m.local?m:mail.find(x=>x.id===m.id)||m),'order'),s=node('span','',m.win)
@@ -467,13 +472,13 @@ function renderMailbox(){
  }
 }
 $('mail').onclick=mailbox
-$('help').onclick=()=>modal('How to play',p('Decorate a cake for someone’s little win. Add a note if you like.'),p(offline?'Use a win code to bake for a friend. They can open your cake code under My cakes. This edition has no live queue.':'No one waiting? Your cake goes to the next stranger.'),p(offline?'Practice cakes stay on this device.':'Share your own win, then check My cakes in this browser. Send a slice back as thanks.'),small('Tap any topping to edit it. Drag it or tap a new spot to move it. Use shuffle to switch or report a win.'),action('Let’s bake!',close))
+$('help').onclick=()=>modal('How to play',p('Decorate a cake for someone’s win. Add a note if you like.'),p(offline?'Use a win code to bake for a friend. They can open your cake code under My cakes. This edition has no live queue.':'No one waiting? Your cake goes to the next stranger.'),p(offline?'Practice cakes stay on this device.':'Share your own win, then check My cakes in this browser. Send a slice back as thanks.'),small('Tap any topping to edit it. Drag it or tap a new spot to move it. Use shuffle to switch or report a win.'),action('Let’s bake!',close))
 start()
 if(!offline){
  $('share-site').hidden=false
  $('share-site').onclick=async()=>{
   const url=location.origin+'/'
-  try{if(navigator.share){await navigator.share({title:'A Cake for a Stranger',text:'Bake a little cake for a stranger!',url});return}}catch(e){if(e.name==='AbortError')return}
+  try{if(navigator.share){await navigator.share({title:'A Cake for a Stranger',text:'Celebrate a stranger’s win.',url});return}}catch(e){if(e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);toast('Bakery link copied!')}catch{
    const link=node('input');link.value=url;link.readOnly=true;link.setAttribute('aria-label','Bakery link')
    modal('Invite a friend',p('Copy this link and send it to someone.'),link,button('Close',close,'link'));link.focus();link.select()

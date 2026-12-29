@@ -45,7 +45,7 @@ async function handle(req,env){
  const {gift,waiting,resume}=state.results[0]
  return json({mine:inbox?.results||[],gift:!!gift,waiting:!!waiting,resume:!!resume},200,fresh?{'Set-Cookie':'__Host-bakery='+id.slice(6)+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000'}:{})
  }
- if(req.method!=='POST'||req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json'||(!key&&!signed))return problem('Reload the bakery to reconnect.',403)
+ if(req.method!=='POST'||req.headers.get('origin')!==url.origin||req.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||(!key&&!signed))return problem('Reload the bakery to reconnect.',403)
  if(Number(req.headers.get('content-length')||0)>6000)return problem('Too large',413)
  const raw=await req.text()
  if(raw.length>5000)return problem('Too large',413)
@@ -55,7 +55,7 @@ async function handle(req,env){
  if(typeof ticket!=='string'||typeof win!=='string'||typeof note!=='string')return problem('Check your details and try again.')
  const bucket=Math.floor(now/minute)
  const {hits}=await db('INSERT INTO limits(actor,bucket) VALUES(?,?) ON CONFLICT(actor,bucket) DO UPDATE SET hits=hits+1 RETURNING hits',id,bucket).first()
- if(hits>36)return problem('Slow down a little. Try again in a minute.',429)
+ if(hits>36)return problem('Please try again in a minute.',429)
  if(Math.random()<.025)await db('DELETE FROM limits WHERE bucket<?',bucket-3).run()
  if(action==='match'){
  // Restore an existing reservation or atomically take the next available win.
@@ -101,7 +101,7 @@ async function handle(req,env){
  WHERE id=? AND owner<>? AND held_by=? AND hold_until>? AND baker IS NULL AND hidden=0
  AND NOT EXISTS(SELECT 1 FROM orders WHERE delivery=?)`,delivery,id,design,note.trim(),place,now,ticket,id,id,now,receipt))
  else statements.push(db(`INSERT INTO orders(id,owner,win,created,baker,cake,kind,note,sender_place,sent_at,delivery)
- SELECT ?,'','A little cake, just because!',?,?,?,'gift',?,?,?,? WHERE
+ SELECT ?,'','A cake, just because!',?,?,?,'gift',?,?,?,? WHERE
  (SELECT COUNT(*) FROM orders INDEXED BY sent WHERE baker=? AND kind='gift' AND owner='' AND hidden=0)<10 AND NOT EXISTS(SELECT 1 FROM orders WHERE delivery=?)`,
  crypto.randomUUID(),now,id,design,note.trim(),place,now,delivery,id,receipt))
  }
