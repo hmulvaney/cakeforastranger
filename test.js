@@ -151,7 +151,7 @@ test('all game controls initialize and work offline',async()=>{
  const ctx=new Proxy({measureText(s){return {width:s.length*5}},createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},getImageData(x,y,w,h){return {data:new Uint8ClampedArray(w*h*4)}}},{get(t,k){return t[k]||(()=>{})}})
  class El{
  constructor(){this.style={setProperty(){}};this.classList={toggle(){},add(){}};this.dataset={};this.children=[];this.lastChild={}}
- getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
+ after(){}getContext(){return ctx}setAttribute(){}toDataURL(){}insertBefore(el,b){this.children.splice(this.children.indexOf(b),0,el)}replaceChildren(...c){this.children=c}append(...c){this.children.push(...c)}prepend(){}showModal(){this.open=true}close(){this.open=false}remove(){}focus(){}getBoundingClientRect(){return {left:0,top:0,width:this.width/4,height:this.height/4}}}
  const els=Object.fromEntries([...page.matchAll(/ id="(.*?)"/g)].map(m=>[m[1],new El()]))
  const tabs=[...page.matchAll(/data-tab="(.*?)"/g)].map(([,tab])=>Object.assign(new El(),{dataset:{tab}}))
  assert.deepEqual(tabs.map(t=>t.dataset.tab),['shape','frosting','toppings','icing'])
@@ -210,6 +210,10 @@ test('all game controls initialize and work offline',async()=>{
   assert.ok(moved.every(([,x,y],i)=>x+moved[4-i][1]===240&&Math.abs(y-moved[4-i][2])<=1))
   assert.deepEqual(reshapeItems({shape,items:moved},0),row)
  }
+ const heart={shape:1,items:reshapeItems({shape:0,items:[[0,119,68]]},1)}
+ const back=reshapeItems({...heart,items:[...heart.items,...borderPieces(heart,0)]},0)
+ assert.deepEqual(back[0],[0,119,68])
+ assert.ok(back.slice(1).every(([,x,y])=>Math.hypot(x-119,y-68)>9))
  const berries=[[0,68,122],[0,98,133],[0,129,137],[0,161,129],[0,179,109]]
  let fruit={shape:0,items:berries}
  for(const target of [2,1,3,2,0]){
@@ -253,11 +257,12 @@ test('all game controls initialize and work offline',async()=>{
  removeItem();assert.equal(d.items.length,12)
  $('undo').onclick();assert.equal(d.items.length,13);$('redo').onclick();assert.equal(d.items.length,12)
  const ev=(x,y)=>({pointerType:'touch',clientX:x,clientY:y,button:0,pointerId:1})
+ tabs[0].onclick();cake.onclick(ev(20,20));assert.equal(tab,'shape')
  const before=stack.length
- cake.onpointerdown(ev(120,133));cake.onpointermove(ev(130,132));cake.onpointermove(ev(140,132))
+ cake.onpointerdown(ev(120,133));cake.onpointermove(ev(130,132))
  cake.onpointerup(ev(140,132));cake.onclick(ev(140,132))
  assert.equal(selected,0);assert.deepEqual(d.items[0],[5,140,132,3]);assert.equal(stack.length,before+1)
- cake.onpointerdown(ev(140,132));cake.onpointermove(ev(10,10));cake.onpointerup(ev(10,10));cake.onclick(ev(10,10))
+ cake.onpointerdown(ev(140,132));cake.onpointermove(ev(127,125));cake.onpointerup(ev(10,10));cake.onclick(ev(10,10))
  assert.deepEqual(d.items[0],[5,140,132,3]);assert.equal(stack.length,before+1)
  cake.onpointerdown(ev(140,132));cake.onpointermove(ev(100,130));cake.onpointercancel(ev(100,130))
  assert.deepEqual(d.items[0],[5,140,132,3])
@@ -271,6 +276,10 @@ test('all game controls initialize and work offline',async()=>{
  tabs[0].onclick();assert.equal($('tray').children[0].children.length,4)
  for(let i=0;i<4;i++){ $('tray').children[0].children[i].onclick();assert.equal(d.shape,i);assert.equal(d.items.length,12);assert.ok(d.items.every(([,x,y])=>shapeInside(i,x,y)));assert.equal(decodeTicket(encodeTicket('win',d)).design.shape,i) }
  $('undo').onclick();assert.equal(d.shape,2);$('redo').onclick();assert.equal(d.shape,3)
+ change({shape:0,items:[[0,184,91]]})
+ change({shape:2,items:reshapeItems(d,2)})
+ editAt(0);resizeItem(1);finishEdit()
+ assert.deepEqual(reshapeItems(d,0),[[0,184,91,3]])
  let old={flavor:1,trim:false,msg:'hi',color:0,items:[]};assert.deepEqual(decodeTicket(encodeTicket('win',old)).design,old)
  tabs[3].onclick()
  const words=$('tray').children[1],undoCount=stack.length

@@ -32,7 +32,12 @@ function hitTopping([x,y],touch=false){
  return hit
 }
 function updateItem(item){
- if(!d.items[selected])return
+ const previous=d.items[selected]
+ if(!previous)return
+ const ref=anchors.get(previous)
+ if(ref&&previous[1]===item[1]&&previous[2]===item[2]){
+  anchors.set(item,{shape:ref.shape,item:[item[0],ref.item[1],ref.item[2],...item.slice(3)]})
+ }
  const items=d.items.slice();items[selected]=item
  change({items});highlight(item);pos=item.slice(1,3)
 }
@@ -132,6 +137,10 @@ function previewIcing(a,p){
  ctx.drawImage(a.base,0,0)
  drawIcing(ctx,a.frame,...a.dest)
 }
+function dropPoint(a,p){
+ const [,x,y]=d.items[a.hit]
+ return [x+p[0]-a.p[0],y+p[1]-a.p[1]]
+}
 function bindEditor(){
  cake.onpointerdown=e=>{
   if(e.button!==0||e.isPrimary===false||gesture)return
@@ -155,10 +164,9 @@ function bindEditor(){
    previewTopping(item)
   }
   if(a.frame)return previewIcing(a,p)
-  const q=[item[1]+p[0]-a.p[0],item[2]+p[1]-a.p[1]]
-  a.dest=inside(q)?q:null
-  centerAt(cursor,...q);cursor.style.opacity=a.dest?'1':'.4'
-  highlight(a.dest?[item[0],...q,item[3]]:null)
+  const q=dropPoint(a,p),valid=inside(q)
+  centerAt(cursor,...q);cursor.style.opacity=valid?'1':'.4'
+  highlight(valid?[item[0],...q,item[3]]:null)
  }
  function end(e,cancel=false){
   const a=gesture
@@ -174,14 +182,16 @@ function bindEditor(){
    if(tab!=='icing'){tab='icing';tray()}
    return
   }
-  if(cancel||(a.moved&&!a.dest)){
+  // A fast flick can end well beyond the last pointermove.
+  const drop=a.moved&&!cancel?dropPoint(a,coords(e)):null
+  if(cancel||(drop&&!inside(drop))){
    paintAll();highlight(d.items[selected])
    if(!cancel)toast('Drop on the cake to move it.')
    return
   }
-  if(a.moved){
+  if(drop){
    selected=a.hit
-   if(moveItem(a.dest))beep(510);else paintAll()
+   if(moveItem(drop))beep(510);else paintAll()
   }
   editAt(a.hit)
  }
@@ -191,9 +201,10 @@ function bindEditor(){
  cake.onclick=e=>{
   if(ignoreClick){ignoreClick=false;return}
   const p=coords(e),hit=hitTopping(p)
-  if(icingFrame&&tab==='icing'&&inside(p))return moveIcing(p)
+  if(!inside(p)&&hit<0){if(selected>=0)finishEdit();return}
+  if(icingFrame&&tab==='icing')return moveIcing(p)
   if(hit>=0)return editAt(hit)
-  if(selected>=0){if(inside(p))moveItem(p);else finishEdit();return}
+  if(selected>=0)return moveItem(p)
   if(tab!=='toppings'){tab='toppings';tray();return}
   addTopping(p)
  }
@@ -218,7 +229,10 @@ function bindEditor(){
    if(movingText)return moveIcing([icingFrame.x+delta[0],icingFrame.y+delta[1]])
    const origin=selected<0?pos:d.items[selected].slice(1,3),p=origin.map((n,i)=>n+delta[i])
    if(selected>=0)moveItem(p)
-   else hover(inside(p)?p:inside(pos)?pos:[120,86])
+   else{
+    if(tab!=='toppings'){tab='toppings';tray()}
+    hover(inside(p)?p:inside(pos)?pos:[120,86])
+   }
   }
   if([' ','Enter'].includes(key)){
    e.preventDefault();if(movingText)return;const hit=hitTopping(pos);if(hit>=0)editAt(hit);else addTopping(pos)
@@ -253,6 +267,8 @@ const anchors=new WeakMap()
 function reshapeItems(design,shape){
  const from=design.shape??0
  if(shape===from)return design.items
+ // Reserve returning decorations first, including those placed before a border was added.
+ const fixed=design.items.map(i=>anchors.get(i)).filter(a=>a?.shape===shape).map(a=>a.item)
  const free=[]
  const result=design.items.map(item=>{
   const ref=anchors.get(item)||{item,shape:from}
@@ -261,7 +277,8 @@ function reshapeItems(design,shape){
   const slot=borderSpots[ref.shape].findIndex(([u,v])=>x===u&&y===v)
   const point=slot>=0?borderSpots[shape][slot]:remapPoint(ref.item,ref.shape,shape)
   const next=[id,...point,...size]
-  if(slot<0)free.push(next)
+  if(slot<0||fixed.some(([,u,v])=>Math.hypot(u-next[1],v-next[2])<10))free.push(next)
+  else fixed.push(next)
   anchors.set(next,ref)
   return next
  })

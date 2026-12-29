@@ -181,7 +181,7 @@ function addTopping(p){
  cursor.hidden=true;change({items:[...d.items,[pick,...p]]});if(d.items.length===1)tray();beep(420+pick*27)
  const flash=node('span','glint','✦')
  Object.assign(flash.style,{left:p[0]/2.4+'%',top:(p[1]/2-6)+'%',color:'#fff093',fontSize:'30px'})
- $('scene').append(flash);setTimeout(()=>flash.remove(),320)
+ cake.after(flash);setTimeout(()=>flash.remove(),320)
 }
 bindEditor()
 function keepsake(win,design,place=''){
