@@ -179,11 +179,24 @@ test('all game controls initialize and work offline',async()=>{
  tabs[2].onclick()
  assert.equal(toppings.length,12)
  assert.equal($('tray').children[0].children.length,12)
+ function checkSpacing(shape,items){
+  for(const [i,item] of items.entries()){
+   assert.ok(shapeInside(shape,item[1],item[2]))
+   for(const other of items.slice(0,i))assert.ok(!overlaps(boundsOf(item),boundsOf(other)))
+  }
+ }
  for(let shape=0;shape<4;shape++){
   for(let i=0;i<12;i++){
    const design={...initial(),shape},pieces=borderPieces(design,i)
    assert.equal(pieces.length,12)
-   assert.ok(pieces.every(([,x,y])=>shapeInside(shape,x,y)))
+   checkSpacing(shape,pieces)
+   for(let to=0;to<4;to++){
+    const mapped=reshapeItems({shape,items:pieces},to)
+    checkSpacing(to,mapped)
+    assert.equal(mapped.length,12)
+    assert.equal(borderPieces({shape:to,items:mapped},i).length,0)
+    assert.deepEqual(reshapeItems({shape:to,items:mapped},shape),pieces)
+   }
    assert.equal(borderPieces({...design,items:pieces},i).length,0)
    const existing=pieces[0]
    assert.equal(borderPieces({...design,items:[existing]},i).length,pieces.length-1)
@@ -234,10 +247,17 @@ test('all game controls initialize and work offline',async()=>{
   const items=[]
   for(let x=58;x<=186;x+=16)for(let y=63;y<=151;y+=16)if(shapeInside(from,x,y))items.push([0,x,y])
   for(let shape=0;shape<4;shape++){
-   const moved=reshapeItems({items,shape:from},shape)
+   // This many full-size berries already overlap on the source cake.
+   // Reject an impossible fit intact, but allow the same count of smaller fruit.
+   const snapshot=JSON.stringify(items)
+   if(shape!==from)assert.equal(reshapeItems({items,shape:from},shape),null)
+   assert.equal(JSON.stringify(items),snapshot)
+   const small=items.map(([,x,y])=>[7,x,y,0])
+   const moved=reshapeItems({items:small,shape:from},shape)
+   checkSpacing(shape,moved)
    assert.equal(new Set(moved.map(item=>item.slice(1,3).join())).size,items.length)
    assert.ok(moved.every(([,x,y])=>shapeInside(shape,x,y)))
-   assert.deepEqual(reshapeItems({items:moved,shape},from),items)
+   assert.deepEqual(reshapeItems({items:moved,shape},from),small)
   }
  }
  // Reproduce three hand-piped dollops on a square before pressing Add border.
@@ -247,6 +267,14 @@ test('all game controls initialize and work offline',async()=>{
  assert.equal(auto.length,9)
  assert.ok(auto.every(([id,,,size])=>id===cream&&sizeScale[size]===1))
  assert.equal(borderPieces({shape:3,items:piped.concat(auto)},cream).length,0)
+ let mixed={shape:3,items:piped.concat(auto)}
+ for(const shape of [2,0,1,2,1,3]){
+  mixed={shape,items:reshapeItems(mixed,shape)}
+  checkSpacing(shape,mixed.items)
+  assert.equal(mixed.items.length,12)
+  assert.equal(borderPieces(mixed,cream).length,0)
+ }
+ assert.deepEqual(mixed.items,piped.concat(auto))
  // Border, legacy small pieces and manually resized toppings must all be
  // stamped with nearest-neighbor sampling, never fractional fillRect calls.
  const target=canvas(960,800)

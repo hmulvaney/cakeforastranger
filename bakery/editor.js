@@ -41,7 +41,7 @@ function updateItem(item){
  if(!previous)return
  const ref=anchors.get(previous)
  if(ref&&previous[1]===item[1]&&previous[2]===item[2]){
-  anchors.set(item,{shape:ref.shape,item:[item[0],ref.item[1],ref.item[2],...item.slice(3)]})
+  anchors.set(item,{shape:ref.shape,edited:true,item:[item[0],ref.item[1],ref.item[2],...item.slice(3)]})
  }
  const items=d.items.slice();items[selected]=item
  change({items});highlight(item);pos=item.slice(1,3)
@@ -62,29 +62,49 @@ function removeItem(){
  const items=d.items.filter((_,i)=>i!==selected)
  leaveEdit();change({items});beep(290);tray()
 }
-// Prefer the nearest clear spot. Keep crowded designs editable even when
-// there isn't space for every decoration at full size.
-function nearby([id,x,y,size],shape,others,copy=false){
- const r=topRadius(id,size),margin=Math.ceil(.68*r)
- const clearance=(u,v)=>others.reduce((gap,[i,a,b,s])=>Math.min(gap,
-  Math.hypot(a-u,b-v)/Math.min(24,r+topRadius(i,s))),Infinity)
- let best=[x,y],score=clearance(x,y)
- // A little overlap is intentional in rows of fruit. Only separate crowded centers.
- if(score>=(copy ? .83 : .65))return best
- for(const distance of (copy?[22,32,44,60,80]:[5,10,15,20,25,30])){
-  for(let i=0;i<12;i++){
-   const angle=i*Math.PI/6,u=Math.round(x+distance*Math.cos(angle)),v=Math.round(y+distance*Math.sin(angle))
-   if(!shapeInside(shape,u,v)||!shapeInside(shape,u-margin,v)||!shapeInside(shape,u+margin,v)||!shapeInside(shape,u,v-margin)||!shapeInside(shape,u,v+margin+1))continue
-   const gap=clearance(u,v)
-   if(gap>=(copy ? .92 : .72))return [u,v]
-   if(gap>score){best=[u,v];score=gap}
+// Use the same origin and scale as sprite(). Candles are taller than they
+// are wide, and an odd-width sprite extends one pixel farther to the right.
+const footprints=toppings.map((name,id)=>{
+ const rows=sprites[name].split('/')
+ const w=Math.max(...rows.map(r=>r.length)),h=rows.length
+ const left=Math.floor(w/2),top=Math.floor(h/2)
+ const bounds=name==='Sprinkles'?[6,8,4,7]:[left,w-left,top,h-top]
+ return sizeScale.map(s=>bounds.map(n=>n*s*spriteScale(id)))
+})
+function boundsOf([id,x,y,size=2]){
+ const [l,r,t,b]=footprints[id][size]
+ return [x-l,x+r,y-t,y+b]
+}
+function overlaps([l,r,t,b],[L,R,T,B]){
+ return l<R+1&&r>L-1&&t<B+1&&b>T-1
+}
+// Find the nearest open position, favoring the same face of the cake.
+function nearby(item,shape,others){
+ const [id,x,y,size=2]=item
+ const [l,r,t,b]=footprints[id][size]
+ const boxes=others.map(boundsOf)
+ const box=[x-l,x+r,y-t,y+b]
+ if(!boxes.some(other=>overlaps(box,other)))return [x,y]
+ const edges=cakeEdges[shape],side=y>edges[x]?.[1]+1
+ let best,score=Infinity
+ for(let u=51;u<190;u++){
+  if((u-x)**2>=score||!edges[u])continue
+  const [rear,lip]=edges[u]
+  const lo=Math.max(58,Math.ceil(rear+t*.6)),hi=Math.min(153,Math.floor(lip+35-b))
+  if(!edges[Math.round(u-l*.75)]||!edges[Math.round(u+r*.75)])continue
+  const blocked=boxes.filter(([L,R])=>u-l<R+1&&u+r>L-1)
+  for(let v=lo;v<=hi;v++){
+   const penalty=(u-x)**2+(v-y)**2+(side===(v>lip+1)?0:900)
+   if(penalty>=score||blocked.some(([,,T,B])=>v-t<B+1&&v+b>T-1))continue
+   best=[u,v];score=penalty
   }
  }
  return best
 }
 function copyItem(){
  if(selected<0||d.items.length>=64)return
- const item=d.items[selected],spot=nearby(item,d.shape??0,d.items,true)
+ const item=d.items[selected],spot=nearby(item,d.shape??0,d.items)
+ if(!spot)return toast('Make room for another topping.')
  change({items:[...d.items,[item[0],...spot,...item.slice(3)]]});beep();editAt(d.items.length-1)
 }
 function editPanel(area){
@@ -250,21 +270,22 @@ function bindEditor(){
 // Twelve corresponding positions, clockwise from the back. Each decoration
 // can be changed or removed independently without losing the rest of a border.
 const borderSpots=[
- [[0,68],[28,70],[51,78],[60,89],[51,100],[28,107],[0,110]],
- [[19,71],[42,70],[58,79],[48,92],[30,101],[11,108]],
- [[0,66],[26,76],[53,82],[36,92],[35,107],[18,105],[0,103]],
+ [[0,68],[25,70],[44,75],[62,89],[44,103],[25,108],[0,110]],
+ [[18,71],[42,70],[60,79],[43,92],[26,99],[9,107]],
+ [[0,66],[26,73],[54,82],[36,91],[36,109],[18,105],[0,105]],
  [[0,69],[26,69],[53,69],[53,87],[53,106],[26,106],[0,106]]
 ].map(half=>half.concat(half.filter(([x])=>x).reverse().map(([x,y])=>[-x,y]))
  .map(([x,y])=>[120+x,y]))
 function borderPieces(design,id){
  const shape=design.shape??0
  const size=toppings[id]==='Cream'?2:spriteScale(id)>1||id===10?0:1
- const radius=topRadius(id,size)
+ const occupied=design.items.map(boundsOf)
  const pieces=[]
  for(const [x,y] of borderSpots[shape]){
   if(!shapeInside(shape,x,y))continue
-  const crowded=design.items.some(([i,u,v,s])=>Math.hypot(x-u,y-v)<radius+topRadius(i,s)-1)
-  if(!crowded)pieces.push([id,x,y,size])
+  const piece=[id,x,y,size],box=boundsOf(piece)
+  if(occupied.some(other=>overlaps(box,other)))continue
+  occupied.push(box);pieces.push(piece)
  }
  return pieces
 }
@@ -274,27 +295,50 @@ const anchors=new WeakMap()
 function reshapeItems(design,shape){
  const from=design.shape??0
  if(shape===from)return design.items
- // Reserve returning decorations first, including those placed before a border was added.
- const fixed=design.items.map(i=>anchors.get(i)).filter(a=>a?.shape===shape).map(a=>a.item)
- const free=[]
- const result=design.items.map(item=>{
-  const ref=anchors.get(item)||{item,shape:from}
-  if(shape===ref.shape)return ref.item
-  const [id,x,y,...size]=ref.item
-  const slot=borderSpots[ref.shape].findIndex(([u,v])=>x===u&&y===v)
+ // Keep the order used by the editor, but reserve original positions first,
+ // then the rim, then the remaining hand-placed decorations from the center out.
+ const refs=design.items.map(item=>anchors.get(item)||{item,shape:from})
+ const slotOf=({item:[,x,y],shape},radius)=>borderSpots[shape].findIndex(([u,v])=>Math.hypot(x-u,y-v)<=radius)
+ // A hand-placed piece can fill a border gap. Keep it in that gap on
+ // other shapes, restoring its precise coordinates when switching back.
+ const rim=refs.filter(ref=>slotOf(ref,0)>=0).length>=6
+ const plan=refs.map(ref=>{
+  if(shape===ref.shape)return ref.edited?{item:ref.item.slice(),priority:1,ref}:{item:ref.item,priority:0,ref}
+  const [id,x,,...size]=ref.item
+  const slot=slotOf(ref,rim?8:0)
   const point=slot>=0?borderSpots[shape][slot]:remapPoint(ref.item,ref.shape,shape)
-  const next=[id,...point,...size]
-  if(slot<0||fixed.some(([,u,v])=>Math.hypot(u-next[1],v-next[2])<10))free.push(next)
-  else fixed.push(next)
-  anchors.set(next,ref)
-  return next
+  return {item:[id,...point,...size],priority:slot>=0?1:2+Math.abs(x-120),ref}
  })
- // Reserve every mapped spot so one adjustment cannot push an entire row sideways.
- for(const item of free){
-  const [x,y]=nearby(item,shape,result.filter(other=>other!==item))
-  item[1]=x;item[2]=y
+ // Give a squeezed row the full width of the side before moving any
+ // individual piece onto the top. Keep its depth beneath the rim.
+ const edges=cakeEdges[shape]
+ const row=plan.filter(({item:[,x,y],priority})=>priority>1&&y>edges[x][1]+1).sort((a,b)=>a.item[1]-b.item[1])
+ if(row.length>1&&row.some(({item},i)=>i&&overlaps(boundsOf(item),boundsOf(row[i-1].item)))){
+  const inset=Math.ceil(Math.max(...row.map(({item:[id,,,s]})=>topRadius(id,s))))
+  const half=edges.length-121-inset
+  if(row.at(-1).item[1]-row[0].item[1]>half*1.5)row.forEach(({item},i)=>{
+   const x=Math.round(120-half+2*half*i/(row.length-1))
+   item[2]=Math.min(153,item[2]+edges[x][1]-edges[item[1]][1]);item[1]=x
+  })
  }
- return result
+ const placed=[]
+ const area=({item:[id,,,s=2]})=>{
+  const [l,r,t,b]=footprints[id][s]
+  return (l+r)*(t+b)
+ }
+ // Give large decorations first choice of the remaining space.
+ const order=[...plan].sort((a,b)=>a.priority>1&&b.priority>1?area(b)-area(a)||a.priority-b.priority:a.priority-b.priority)
+ for(const entry of order){
+  const {item,priority,ref}=entry
+  if(priority){
+   const point=nearby(item,shape,placed)
+   if(!point)return null
+   item[1]=point[0];item[2]=point[1]
+   anchors.set(item,ref)
+  }
+  placed.push(item)
+ }
+ return plan.map(p=>p.item)
 }
 function addBorder(){
  const pieces=borderPieces(d,pick)

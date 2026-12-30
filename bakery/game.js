@@ -117,7 +117,12 @@ function tray(){
  }else if(tab==='shape'){
   tiles.classList.add('shapes')
   shapeNames.forEach((name,i)=>{
-   const b=named(button(name,()=>{if((d.shape??0)===i)return;beep();change({shape:i,items:reshapeItems(d,i)});tray()}),name)
+   const b=named(button(name,()=>{
+    if((d.shape??0)===i)return
+    const items=reshapeItems(d,i)
+    if(!items)return toast('Too crowded for this shape. Try smaller toppings.')
+    beep();change({shape:i,items});tray()
+   }),name)
    b.prepend(shapeIcon(i,d.flavor));pressed(b,(d.shape??0)===i);tiles.append(b)
   })
   area.append(tiles)
